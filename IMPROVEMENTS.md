@@ -9,3 +9,4 @@ Ideas for later. Any agent may add one. Format: idea, track, effort (S small: un
 | Python scripting console | b | L | medium | Backlog |
 | Coupled fluid-EM (for example magnetohydrodynamics toy) | b | L | medium | Backlog; scope change |
 | 3D modes | b | L | low | Backlog; scope change |
+| Animated 120 ms edge-peek slide and restore (UX.md section 1); MVP jumps instantly | a | S | low | Codex a0002 review Low; design adjustment for MVP |
