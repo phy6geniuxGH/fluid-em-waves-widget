@@ -133,7 +133,10 @@ impl FewApp {
         if pressed(Key::Space) {
             self.sim.toggle_pause();
         }
-        if pressed(Key::Period) {
+        if pressed(Key::R) {
+            self.sim.push(few_core::command::SimCommand::Reset);
+        }
+        if pressed(Key::Period) || pressed(Key::ArrowRight) {
             self.sim.single_step();
         }
         if pressed(Key::OpenBracket) {
@@ -222,8 +225,13 @@ impl eframe::App for FewApp {
         self.store.tick(inp.now);
 
         let peeked = self.shell.is_peeked();
-        let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
-        let present = self.sim_frame(&ctx, inp.now, peeked, focused);
+        let (focused, minimized) = ctx.input(|i| {
+            let v = i.viewport();
+            (v.focused.unwrap_or(true), v.minimized.unwrap_or(false))
+        });
+        // Hovering an unfocused pinned widget counts as active (UX.md section 9).
+        let active = focused || inp.pointer_inside;
+        let present = self.sim_frame(&ctx, inp.now, peeked || minimized, active);
         let id = present
             .then(|| self.upload(&ctx))
             .or(self.texture.as_ref().map(|t| t.id()));
@@ -241,8 +249,11 @@ impl eframe::App for FewApp {
                     ui.painter().image(id, rect, uv, canvas_tint(opacity));
                     self.window_interaction(ui, rect);
                 } else {
-                    ui.painter()
-                        .rect_filled(rect, 0.0, TOKENS.accent.gamma_multiply(opacity));
+                    ui.painter().rect_filled(
+                        rect,
+                        0.0,
+                        peek_accent(self.sim.engine.mode()).gamma_multiply(opacity),
+                    );
                 }
             });
 
@@ -256,6 +267,14 @@ impl eframe::App for FewApp {
     }
 }
 
+/// Peek handle colour follows the mode accent (UX.md section 1).
+fn peek_accent(mode: Mode) -> Color32 {
+    match mode {
+        Mode::Fluid => TOKENS.accent,
+        Mode::Em => TOKENS.accent_em,
+    }
+}
+
 /// Premultiplied white tint applied to the opaque field texture.
 fn canvas_tint(opacity: f32) -> Color32 {
     Color32::from_white_alpha((opacity.clamp(0.0, 1.0) * 255.0).round() as u8)
@@ -263,7 +282,14 @@ fn canvas_tint(opacity: f32) -> Color32 {
 
 #[cfg(test)]
 mod tests {
-    use super::canvas_tint;
+    use super::{canvas_tint, peek_accent, TOKENS};
+    use few_core::command::Mode;
+
+    #[test]
+    fn peek_handle_follows_mode_accent() {
+        assert_eq!(peek_accent(Mode::Fluid), TOKENS.accent);
+        assert_eq!(peek_accent(Mode::Em), TOKENS.accent_em);
+    }
 
     #[test]
     fn canvas_alpha_equals_requested_opacity() {
