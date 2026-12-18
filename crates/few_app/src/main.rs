@@ -4,7 +4,15 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+#[cfg_attr(not(test), allow(dead_code))]
+mod icons;
 mod theme;
+#[cfg_attr(not(test), allow(dead_code))]
+mod ui_action;
+#[cfg_attr(not(test), allow(dead_code))]
+mod ui_bar;
+#[cfg_attr(not(test), allow(dead_code))]
+mod ui_inspector;
 mod window;
 
 use eframe::egui;
