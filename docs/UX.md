@@ -70,16 +70,16 @@ Screen Edge
 
 ### Hidden State (System Tray)
 
-Closing the window hides it to the operating system (OS) system tray rather than exiting, keeping cold-resume instant (one left-click on the tray icon restores the window).
+On Windows (FEW-19), closing the window or pressing `Esc` when idle hides it to the operating system (OS) system tray rather than exiting, keeping cold-resume instant (one left-click on the tray icon toggles visibility).
 
-Tray fallback (for example on Linux desktops without an appindicator host): if no system tray host is available at startup, the close button (`X`) quits the app directly instead of hiding, and `Esc` never hides the window.
+Platform fallback (FEW-19): for the minimum viable product (MVP), the system tray is enabled on Windows only; macOS and Linux report no tray host at startup, so the close button (`X`) quits the app directly instead of hiding, and `Esc` never hides the window.
 
-Tray context menu (icon + short verb only):
+Tray context menu (single-word verbs only, rule 2):
 - `Show` / `Hide` (left-click tray icon toggles visibility)
-- `Pin on Top` (checkbox)
-- `Fluid` / `EM Waves` (mode radio)
+- `Mode` (toggles between Fluid and EM Waves)
 - `Pause` / `Play`
 - `Reset`
+- `Pin` (checkbox)
 - `Quit`
 
 ## 2. Input Map
@@ -355,10 +355,10 @@ Writes are debounced (500 ms after last change) and atomic (write temp file, ren
 
 | Window Condition | Simulation | Render Rate | User-Visible Behavior |
 |---|---|---|---|
-| Focused or pointer hovered | Running (unless user-paused) | Up to 60 FPS | Full interactive responsiveness |
-| Visible but unfocused | Running (unless user-paused) | Capped at 30 FPS | Smooth ambient motion on desktop with lower CPU draw |
+| Focused or pointer hovered (active) | Running (unless user-paused) | Up to 60 FPS | Full interactive responsiveness; hovering an unfocused pinned widget counts as active |
+| Visible, unfocused, pointer outside | Running (unless user-paused) | Capped at 30 FPS | Smooth ambient motion on desktop with lower CPU draw |
 | Edge-peeked (auto-hidden) | Paused automatically | 0 FPS (event-driven repaint) | Resumes seamlessly on un-peek; CPU drops below 2% |
-| Hidden to tray or minimized | Paused automatically | 0 FPS (no repaint) | Resumes seamlessly on restore; CPU drops below 2% |
-| User-paused (`Space`) | Paused | Event-driven only (on input/UI change) | Play icon shown; single-step (`.`) advances 1 frame |
+| Hidden to tray or minimized | Paused automatically | 0 FPS (no repaint) | Minimizing or hiding pauses stepping and stops repaints; resumes on restore; CPU < 2% |
+| User-paused (`Space`) | Paused | Event-driven only (on input/UI change) | Play icon shown; single-step (`.` or `Right Arrow`) advances 1 frame; `R` resets |
 
-Continuous `ctx.request_repaint()` is called only when the simulation is actively running. When paused, hidden, or peeked, the event loop sleeps until an OS window event, tray click, or hover wakes it.
+Continuous `ctx.request_repaint()` is called only when the simulation is actively running and visible (not paused, minimized, hidden, or peeked). Otherwise the event loop sleeps until an OS window event, tray click, or hover wakes it.
