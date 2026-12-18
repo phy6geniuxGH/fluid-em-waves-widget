@@ -27,6 +27,8 @@ cache-keys = [{ file = "pyproject.toml" }, { file = "Cargo.toml" }, { file = "cr
 
 [tool.pytest.ini_options]
 testpaths = ["tests/python"]
+markers = ["slow: long-running reference acceptance checks"]
+addopts = "-m 'not slow'"
 
 [tool.ruff]
 line-length = 100
