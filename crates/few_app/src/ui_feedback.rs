@@ -168,19 +168,21 @@ pub fn paint_freq_pill(
 }
 
 /// Draws a circular progress arc around `center` for touch long-press feedback (`0.0..=1.0`).
+/// Uses a dual contrasting halo (`bg_canvas` + `text_primary`) so the ring stays >= 3:1 over any colormap.
 pub fn paint_long_press_ring(
     painter: &Painter,
     center: Pos2,
     progress: f32,
     accent: Color32,
-    track: Color32,
+    tokens: ThemeTokens,
 ) {
     let p = progress.clamp(0.0, 1.0);
     if p <= 0.0 {
         return;
     }
     let r = LONG_PRESS_RING_RADIUS_PX;
-    painter.circle_stroke(center, r, Stroke::new(1.5, track.gamma_multiply(0.65)));
+    painter.circle_stroke(center, r, Stroke::new(3.0, tokens.bg_canvas));
+    painter.circle_stroke(center, r, Stroke::new(1.5, tokens.text_primary));
     let steps = ((p * 24.0).ceil() as usize).max(2);
     let pts: Vec<Pos2> = (0..=steps)
         .map(|i| {
@@ -193,18 +195,30 @@ pub fn paint_long_press_ring(
 }
 
 /// Draws a brush-radius preview circle at `center` (solid for draw, dashed for erase).
+/// Uses a dual contrasting halo (`bg_canvas` + `text_primary`) so the circle stays >= 3:1 over any colormap.
 pub fn paint_brush_circle(
     painter: &Painter,
     center: Pos2,
     radius_px: f32,
     color: Color32,
     dashed: bool,
+    tokens: ThemeTokens,
 ) {
     let r = radius_px.max(2.0);
     if !dashed {
+        painter.circle_stroke(center, r, Stroke::new(2.75, tokens.bg_canvas));
+        painter.circle_stroke(center, r + 1.25, Stroke::new(1.0, tokens.text_primary));
         painter.circle_stroke(center, r, Stroke::new(1.25, color));
         return;
     }
+    paint_dashed_circle(painter, center, r, 12, Stroke::new(2.75, tokens.bg_canvas));
+    paint_dashed_circle(
+        painter,
+        center,
+        r + 1.25,
+        12,
+        Stroke::new(1.0, tokens.text_primary),
+    );
     paint_dashed_circle(painter, center, r, 12, Stroke::new(1.25, color));
 }
 
@@ -368,18 +382,82 @@ mod tests {
                 paint_freq_pill(p, canvas, Pos2::new(200.0, 100.0), 0.05, 1.0, 2.0, tokens)
                     .is_none()
             );
-            paint_long_press_ring(
+            paint_long_press_ring(p, Pos2::new(180.0, 180.0), 0.75, tokens.accent, tokens);
+            paint_brush_circle(
                 p,
-                Pos2::new(180.0, 180.0),
-                0.75,
+                Pos2::new(120.0, 220.0),
+                12.0,
                 tokens.accent,
-                tokens.border,
+                false,
+                tokens,
             );
-            paint_brush_circle(p, Pos2::new(120.0, 220.0), 12.0, tokens.accent, false);
-            paint_brush_circle(p, Pos2::new(160.0, 220.0), 12.0, tokens.danger, true);
+            paint_brush_circle(
+                p,
+                Pos2::new(160.0, 220.0),
+                12.0,
+                tokens.danger,
+                true,
+                tokens,
+            );
             paint_em_sources(p, canvas, &sources, Some(1), Some(2), tokens);
         });
         out.textures_delta.clear();
         assert!(!out.shapes.is_empty());
+    }
+
+    #[test]
+    fn overlays_and_pills_pass_wcag_against_all_colormap_endpoints() {
+        use crate::theme::contrast_ratio;
+        use few_core::colormap::Colormap;
+
+        fn blend(fg: Color32, bg: Color32, alpha: f32) -> Color32 {
+            let inv = 1.0 - alpha;
+            Color32::from_rgb(
+                (fg.r() as f32 * alpha + bg.r() as f32 * inv).round() as u8,
+                (fg.g() as f32 * alpha + bg.g() as f32 * inv).round() as u8,
+                (fg.b() as f32 * alpha + bg.b() as f32 * inv).round() as u8,
+            )
+        }
+
+        let all_maps: Vec<Colormap> = Colormap::DIVERGING
+            .iter()
+            .chain(Colormap::SEQUENTIAL.iter())
+            .copied()
+            .collect();
+
+        for theme in [Theme::Dark, Theme::Light] {
+            let t = theme.tokens();
+            for &map in &all_maps {
+                let lut = map.lut();
+                for &idx in &[0usize, 128, 255] {
+                    let [r, g, b] = lut[idx];
+                    let bg = Color32::from_rgb(r, g, b);
+
+                    // Dual-halo brush circle & long-press ring: max contrast >= 3.0:1.
+                    let halo_cr =
+                        contrast_ratio(t.bg_canvas, bg).max(contrast_ratio(t.text_primary, bg));
+                    assert!(
+                        halo_cr >= 3.0,
+                        "{theme:?} {map:?}[{idx}] brush/ring contrast {halo_cr:.2}:1 < 3.0"
+                    );
+
+                    // EM source handle (icon_active outline + text_primary outer ring): >= 3.0:1.
+                    let handle_cr =
+                        contrast_ratio(t.icon_active, bg).max(contrast_ratio(t.text_primary, bg));
+                    assert!(
+                        handle_cr >= 3.0,
+                        "{theme:?} {map:?}[{idx}] source handle contrast {handle_cr:.2}:1 < 3.0"
+                    );
+
+                    // Cursor pill text over 92%-alpha bg_elevated composited on colormap pixel: >= 4.5:1.
+                    let pill_bg = blend(t.bg_elevated, bg, 0.92);
+                    let pill_cr = contrast_ratio(t.text_primary, pill_bg);
+                    assert!(
+                        pill_cr >= 4.5,
+                        "{theme:?} {map:?}[{idx}] pill text contrast {pill_cr:.2}:1 < 4.5"
+                    );
+                }
+            }
+        }
     }
 }

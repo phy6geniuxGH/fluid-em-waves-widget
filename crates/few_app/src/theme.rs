@@ -159,7 +159,7 @@ impl Theme {
 
 /// Computes the WCAG 2.1 relative luminance of an sRGB `Color32` in `[0.0, 1.0]`.
 #[cfg(test)]
-fn relative_luminance(c: Color32) -> f64 {
+pub(crate) fn relative_luminance(c: Color32) -> f64 {
     fn linearize(channel: u8) -> f64 {
         let s = f64::from(channel) / 255.0;
         if s <= 0.03928 {
@@ -173,7 +173,7 @@ fn relative_luminance(c: Color32) -> f64 {
 
 /// Computes the WCAG 2.1 contrast ratio between two opaque sRGB colors (`1.0..=21.0`).
 #[cfg(test)]
-fn contrast_ratio(fg: Color32, bg: Color32) -> f64 {
+pub(crate) fn contrast_ratio(fg: Color32, bg: Color32) -> f64 {
     let l1 = relative_luminance(fg);
     let l2 = relative_luminance(bg);
     let (hi, lo) = if l1 >= l2 { (l1, l2) } else { (l2, l1) };
