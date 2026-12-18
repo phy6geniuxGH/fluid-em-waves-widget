@@ -2,6 +2,23 @@
 
 Format: `vMAJOR.INTERMEDIATE.FEATURE.PATCH`.
 
+## v0.0.6.0 (2026-12-19)
+
+- Presets: cylinder wake, jet, two vortices, lid-driven cavity, double slit, convex lens, waveguide bend, corner reflector, phased array; sources and drivers staged at load and reset.
+
+## v0.0.5.0 (2026-12-19)
+
+- Settings saved to the user config directory (config.json): window geometry, pin, opacity, edge-peek and simulation choices; debounced atomic writes, per-field fallback, corrupt file kept as config.json.bad.
+
+## v0.0.4.0 (2026-12-19)
+
+- Window shell: drag from the top strip or Alt+drag, resize from any edge, snap to screen edges and corners, edge-peek auto-hide, compact and expanded sizes (E), pin on top (P), single-layer window opacity.
+- NumPy reference FDTD (TMz, split-field PML) with physics acceptance tests.
+
+## v0.0.3.0 (2026-12-19)
+
+- Colorblind-safe colormaps (Berlin, Vik, PuOr, Viridis, Cividis, Inferno, Mako) and WCAG 2.1 dark and light themes.
+
 ## v0.0.2.0 (2026-12-19)
 
 - Added checked grids, ordered simulation commands, borrowed render fields and Python stage snapshots. Solver states are placeholders.

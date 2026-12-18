@@ -5,7 +5,10 @@ use crate::command::{
     SourceWaveform, TickBatch,
 };
 use crate::grid::{normalized_to_cell, FieldView, Grid2D, GridError};
-use crate::presets::PresetId;
+use crate::presets::{
+    self, EmPresetDrivers, FluidPresetDrivers, PresetData, PresetDrivers, PresetId,
+    PHASED_ARRAY_FREQ, PHASED_ARRAY_SPACING_CELLS, PHASED_ARRAY_X, PHASED_ARRAY_Y,
+};
 
 const RIM: usize = 24;
 
@@ -207,11 +210,19 @@ impl Controls {
                         let count = count.clamp(2, 4) as usize;
                         self.sources.truncate(count);
                         while self.sources.len() < count {
-                            self.place(0.28, 0.5, SourceWaveform::Sine, 0.05, 0.)?;
+                            self.place(
+                                PHASED_ARRAY_X,
+                                PHASED_ARRAY_Y,
+                                SourceWaveform::Sine,
+                                PHASED_ARRAY_FREQ,
+                                0.,
+                            )?;
                         }
                         for (k, s) in self.sources.iter_mut().enumerate() {
-                            s.norm_x = 0.28;
-                            s.norm_y = 0.5 + (k as f32 - (count - 1) as f32 / 2.) * 10. / n as f32;
+                            s.norm_x = PHASED_ARRAY_X;
+                            s.norm_y = PHASED_ARRAY_Y
+                                + (k as f32 - (count - 1) as f32 / 2.) * PHASED_ARRAY_SPACING_CELLS
+                                    / n as f32;
                             s.phase_rad = k as f32 * phase_step_rad;
                             if !s.phase_rad.is_finite() {
                                 return Err(CommandError::InvalidValue);
@@ -252,6 +263,12 @@ impl Controls {
             }
         }
         self.sources.clear();
+        if let Some(id) = self.preset {
+            let n = self.tier.side(self.mode);
+            for s in presets::preset_em_sources(id, n) {
+                self.place(s.norm_x, s.norm_y, s.waveform, s.freq, s.phase_rad)?;
+            }
+        }
         Ok(true)
     }
 }
@@ -259,6 +276,7 @@ impl Controls {
 pub struct SimulationEngine {
     controls: Controls,
     fields: Fields,
+    drivers: PresetDrivers,
     tick: u64,
 }
 
@@ -274,12 +292,62 @@ impl SimulationEngine {
         Self {
             controls,
             fields: Self::empty(mode, tier),
+            drivers: PresetDrivers::None,
             tick: 0,
         }
     }
     fn empty(mode: Mode, tier: ResolutionTier) -> Fields {
         let n = tier.side(mode);
         Fields::new(mode, n, n).expect("resolution tiers are within grid limits")
+    }
+
+    fn from_preset(data: PresetData) -> (Fields, PresetDrivers) {
+        match data {
+            PresetData::Fluid(f) => {
+                let w = f.mask.view().w;
+                let h = f.mask.view().h;
+                let pressure = Grid2D::new(w, h, 0.).expect("validated preset dimensions");
+                let fields = Fields {
+                    state: State::Fluid {
+                        dye: f.dye,
+                        speed: f.speed,
+                        pressure,
+                    },
+                    mask: f.mask,
+                };
+                let drivers = PresetDrivers::Fluid(FluidPresetDrivers {
+                    u: f.u,
+                    v: f.v,
+                    dt: f.dt,
+                    vorticity_strength: f.vorticity_strength,
+                    projection_sweeps: f.projection_sweeps,
+                    inflow: f.inflow,
+                    lid_speed: f.lid_speed,
+                });
+                (fields, drivers)
+            }
+            PresetData::Em(e) => {
+                let w = e.mask.view().w;
+                let h = e.mask.view().h;
+                let ez = Grid2D::new(w, h, 0.).expect("validated preset dimensions");
+                let h_mag = Grid2D::new(w, h, 0.).expect("validated preset dimensions");
+                let fields = Fields {
+                    state: State::Em {
+                        ez,
+                        h_mag,
+                        eps_r: e.eps_r,
+                    },
+                    mask: e.mask,
+                };
+                let drivers = PresetDrivers::Em(EmPresetDrivers {
+                    dt: e.dt,
+                    pml_cells: e.pml_cells,
+                    line_source: e.line_source,
+                    pulse_repeat_steps: e.pulse_repeat_steps,
+                });
+                (fields, drivers)
+            }
+        }
     }
     pub fn mode(&self) -> Mode {
         self.controls.mode
@@ -289,6 +357,9 @@ impl SimulationEngine {
     }
     pub fn preset(&self) -> Option<PresetId> {
         self.controls.preset
+    }
+    pub fn preset_drivers(&self) -> &PresetDrivers {
+        &self.drivers
     }
     pub fn tick(&self) -> u64 {
         self.tick
@@ -325,7 +396,17 @@ impl SimulationEngine {
             }
         }
         if start > 0 {
-            self.fields = Self::empty(staged.mode, staged.tier);
+            if let Some(id) = staged.preset {
+                let n = staged.tier.side(staged.mode);
+                let data = presets::build_preset(id, n, n)
+                    .expect("built-in presets are valid at all resolution tiers");
+                let (fields, drivers) = Self::from_preset(data);
+                self.fields = fields;
+                self.drivers = drivers;
+            } else {
+                self.fields = Self::empty(staged.mode, staged.tier);
+                self.drivers = PresetDrivers::None;
+            }
         }
         self.controls = staged;
         for &c in &batch.commands[start..] {
