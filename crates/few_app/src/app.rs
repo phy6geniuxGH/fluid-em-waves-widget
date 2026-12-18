@@ -341,9 +341,19 @@ impl eframe::App for FewApp {
                         full.max,
                     )
                 });
-                canvas = rail.map_or(full, |r| {
-                    Rect::from_min_max(full.min, egui::pos2(r.min.x, full.max.y))
-                });
+                let right = rail.map_or(full.max.x, |r| r.min.x);
+                // Expanded keeps the bar fixed above the canvas; compact overlays it.
+                let top = full.min.y
+                    + if self.shell.expanded {
+                        ui_bar::TOP_BAR_HEIGHT
+                    } else {
+                        0.0
+                    };
+                let area =
+                    Rect::from_min_max(egui::pos2(full.min.x, top), egui::pos2(right, full.max.y));
+                ui.painter()
+                    .rect_filled(area, 0.0, tokens.bg_canvas.gamma_multiply(opacity));
+                canvas = letterbox(area);
                 // Canvas first: controls drawn later win egui's hit test.
                 let canvas_resp = ui.interact(
                     canvas,
@@ -360,15 +370,17 @@ impl eframe::App for FewApp {
                 ui_bar::show_probe_chip(ui, canvas, &view);
 
                 let hover = ui.ctx().input(|i| i.pointer.hover_pos());
+                // Resize border and Alt+drag take priority over the bar strip.
+                let frame_owned = Self::window_interaction(ui, full);
                 let in_top = hover.is_some_and(|p| p.y - full.min.y < window::TOP_ZONE);
                 if self.shell.expanded || in_top || view.preset_popover_open {
                     let bar = Rect::from_min_size(
-                        canvas.min,
-                        egui::vec2(canvas.width(), ui_bar::TOP_BAR_HEIGHT),
+                        full.min,
+                        egui::vec2(right - full.min.x, ui_bar::TOP_BAR_HEIGHT),
                     );
                     // Empty bar space drags the window; buttons drawn after it take clicks.
                     let strip = ui.interact(bar, ui.scope_id().with("drag"), Sense::drag());
-                    if strip.drag_started() {
+                    if strip.drag_started() && !frame_owned {
                         ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
                     }
                     actions.extend(ui_bar::show_top_bar(ui, bar, &view));
@@ -378,7 +390,6 @@ impl eframe::App for FewApp {
                 if let Some(rail) = rail {
                     actions.extend(ui_inspector::show_inspector(ui, rail, &view));
                 }
-                let frame_owned = Self::window_interaction(ui, full);
                 pointer_on_ui = hover.is_some() && (frame_owned || !canvas_resp.hovered());
             });
 
@@ -426,6 +437,12 @@ fn peek_accent(tokens: ThemeTokens, mode: Mode) -> Color32 {
     }
 }
 
+/// Largest centred square in `area`: the grids are square, so cells stay square.
+fn letterbox(area: Rect) -> Rect {
+    let side = area.width().min(area.height()).max(0.0);
+    Rect::from_center_size(area.center(), egui::vec2(side, side))
+}
+
 /// Premultiplied white tint applied to the opaque field texture.
 fn canvas_tint(opacity: f32) -> Color32 {
     Color32::from_white_alpha((opacity.clamp(0.0, 1.0) * 255.0).round() as u8)
@@ -434,12 +451,24 @@ fn canvas_tint(opacity: f32) -> Color32 {
 #[cfg(test)]
 mod tests {
     use super::{canvas_tint, peek_accent, TOKENS};
+    use eframe::egui::{self, Rect};
     use few_core::command::Mode;
 
     #[test]
     fn peek_handle_follows_mode_accent() {
         assert_eq!(peek_accent(TOKENS, Mode::Fluid), TOKENS.accent);
         assert_eq!(peek_accent(TOKENS, Mode::Em), TOKENS.accent_em);
+    }
+
+    #[test]
+    fn letterbox_is_centred_square() {
+        let r = super::letterbox(Rect::from_min_max(
+            egui::pos2(0.0, 28.0),
+            egui::pos2(460.0, 440.0),
+        ));
+        assert_eq!(r.width(), r.height());
+        assert_eq!(r.width(), 412.0);
+        assert_eq!(r.center(), egui::pos2(230.0, 234.0));
     }
 
     #[test]
