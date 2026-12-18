@@ -243,19 +243,23 @@ pub fn format_probe(mode: Mode, sample: &ProbeSample) -> String {
 }
 
 /// Draws the bottom-left hover probe chip inside `canvas_rect` when enabled and hovering.
-pub fn show_probe_chip(ui: &mut egui::Ui, canvas_rect: Rect, view: &UiView) {
+/// Wraps cleanly within `canvas_rect` (8 px outer margin) so long EM samples never overflow at 240 px.
+/// Returns the drawn chip `Rect` when visible.
+pub fn show_probe_chip(ui: &mut egui::Ui, canvas_rect: Rect, view: &UiView) -> Option<Rect> {
     if !view.probe_enabled {
-        return;
+        return None;
     }
-    let Some(sample) = &view.probe else {
-        return;
-    };
+    let sample = view.probe.as_ref()?;
     let tokens = view.theme.tokens();
     let text = format_probe(view.mode, sample);
-    let galley = ui
-        .painter()
-        .layout_no_wrap(text, FontId::monospace(11.0), tokens.text_primary);
     let pad = Vec2::new(6.0, 3.0);
+    let max_text_w = (canvas_rect.width() - 16.0 - pad.x * 2.0).max(40.0);
+    let galley = ui.painter().layout(
+        text,
+        FontId::monospace(11.0),
+        tokens.text_primary,
+        max_text_w,
+    );
     let size = galley.size() + pad * 2.0;
     let min = Pos2::new(canvas_rect.min.x + 8.0, canvas_rect.max.y - 8.0 - size.y);
     let chip = Rect::from_min_size(min, size);
@@ -268,4 +272,5 @@ pub fn show_probe_chip(ui: &mut egui::Ui, canvas_rect: Rect, view: &UiView) {
         egui::StrokeKind::Inside,
     );
     ui.painter().galley(min + pad, galley, tokens.text_primary);
+    Some(chip)
 }

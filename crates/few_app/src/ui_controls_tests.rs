@@ -98,29 +98,27 @@ fn compact_preset_popover_emits_load_preset() {
 }
 
 #[test]
-fn inspector_renders_fluid_and_em_modes_and_emits_actions() {
-    let rail = Rect::from_min_size(Pos2::new(460.0, 0.0), Vec2::new(INSPECTOR_WIDTH, 440.0));
+fn inspector_fits_or_scrolls_at_480x360_min_in_em_mode() {
+    // Expanded minimum: 480 x 360 minus 28 px top bar -> 180 x 332 inspector rail.
+    let rail = Rect::from_min_size(
+        Pos2::new(300.0, TOP_BAR_HEIGHT),
+        Vec2::new(INSPECTOR_WIDTH, 360.0 - TOP_BAR_HEIGHT),
+    );
     let view = UiView {
         mode: Mode::Em,
         expanded: true,
         colormap: Colormap::Berlin,
         ..UiView::default()
     };
-    let ctx = egui::Context::default();
-    // Sweep vertical clicks down the inspector to confirm buttons are live and emit actions.
     let mut all = Vec::new();
-    for y in (36..420).step_by(24) {
-        for x in [480.0, 505.0, 535.0, 565.0] {
-            let local_ctx = egui::Context::default();
-            all.extend(click_at(&local_ctx, Pos2::new(x, y as f32), |ui| {
+    for y in (36..356).step_by(12) {
+        for x in [318.0, 344.0, 372.0, 405.0] {
+            let ctx = egui::Context::default();
+            all.extend(click_at(&ctx, Pos2::new(x, y as f32), |ui| {
                 show_inspector(ui, rail, &view)
             }));
         }
     }
-    let mut out = ctx.run_ui(RawInput::default(), |ui| {
-        let _ = show_inspector(ui, rail, &view);
-    });
-    out.textures_delta.clear();
     assert!(all.contains(&UiAction::LoadPreset(PresetId::DoubleSlit)));
     assert!(all.contains(&UiAction::SetEmWaveform(SourceWaveform::Sine)));
     assert!(all.contains(&UiAction::SetEmWaveform(SourceWaveform::GaussianPulse)));
@@ -180,26 +178,35 @@ fn probe_formatting_and_chip_rendering_follow_ux_spec() {
     };
     assert_eq!(format_probe(Mode::Em, &pec), "(256, 180) PEC");
 
-    // Probe chip renders shapes when enabled + hovering, and nothing when disabled.
+    // Probe chip wraps and stays strictly within 240 x 240 compact minimum for 3-digit EM + freq.
     let ctx = egui::Context::default();
-    let canvas = Rect::from_min_size(Pos2::ZERO, Vec2::new(360.0, 360.0));
+    let min_canvas = Rect::from_min_size(Pos2::ZERO, Vec2::new(240.0, 240.0));
     let view_on = UiView {
+        mode: Mode::Em,
         probe_enabled: true,
-        probe: Some(fluid_sample),
+        probe: Some(em_sample),
         ..UiView::default()
     };
+    let mut chip_rect = None;
     let mut out_on = ctx.run_ui(RawInput::default(), |ui| {
-        show_probe_chip(ui, canvas, &view_on);
+        chip_rect = show_probe_chip(ui, min_canvas, &view_on);
     });
     out_on.textures_delta.clear();
-    assert!(!out_on.shapes.is_empty());
+    let chip = chip_rect.expect("probe chip drawn");
+    assert!(chip.min.x >= min_canvas.min.x + 8.0);
+    assert!(
+        chip.max.x <= min_canvas.max.x - 8.0,
+        "chip overflowed 240 px: {chip:?}"
+    );
+    assert!(chip.min.y >= min_canvas.min.y + 8.0);
+    assert!(chip.max.y <= min_canvas.max.y - 8.0);
 
     let view_off = UiView {
         probe_enabled: false,
         ..view_on
     };
     let mut out_off = ctx.run_ui(RawInput::default(), |ui| {
-        show_probe_chip(ui, canvas, &view_off);
+        assert!(show_probe_chip(ui, min_canvas, &view_off).is_none());
     });
     out_off.textures_delta.clear();
     assert!(out_off.shapes.is_empty());
