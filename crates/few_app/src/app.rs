@@ -1,22 +1,24 @@
-//! Top-level app: wires the window shell to egui and draws the field texture.
+//! Top-level app: wires the window shell and the simulation driver to egui.
 
 use std::time::Duration;
 
 use eframe::egui::{self, Color32, Key, Rect, Sense, ViewportCommand};
 
+use few_core::command::{Mode, ResolutionTier};
+
+use crate::clock;
 use crate::settings::Store;
+use crate::sim::SimDriver;
 use crate::theme::ThemeTokens;
 use crate::window::{self, Edge, Shell, ShellInput};
 
-const GRID: usize = 256;
 const TOKENS: ThemeTokens = ThemeTokens::DARK;
 
 pub struct FewApp {
     shell: Shell,
     store: Store,
+    sim: SimDriver,
     texture: Option<egui::TextureHandle>,
-    rgba: Vec<u8>,
-    step: u32,
     frames: u32,
     max_frames: Option<u32>,
 }
@@ -29,20 +31,32 @@ impl FewApp {
         shell.pinned = w.pin_on_top;
         shell.set_opacity(w.opacity);
         shell.edge_peek = w.edge_peek;
+        let s = &store.current.simulation;
+        let mode = if s.mode == "em" {
+            Mode::Em
+        } else {
+            Mode::Fluid
+        };
+        let tier = match s.resolution.as_str() {
+            "low" => ResolutionTier::Low,
+            "high" => ResolutionTier::High,
+            _ => ResolutionTier::Medium,
+        };
+        let mut sim = SimDriver::new(mode, tier);
+        sim.speed = clock::snap_speed(s.speed);
         Self {
             shell,
             store,
+            sim,
             texture: None,
-            rgba: Vec::new(),
-            step: 0,
             frames: 0,
             max_frames,
         }
     }
 
     fn upload(&mut self, ctx: &egui::Context) -> egui::TextureId {
-        self.rgba = few_core::pattern::test_pattern(GRID, GRID, self.step);
-        let image = egui::ColorImage::from_rgba_unmultiplied([GRID, GRID], &self.rgba);
+        let (rgba, size) = self.sim.render();
+        let image = egui::ColorImage::from_rgba_unmultiplied(size, rgba);
         match &mut self.texture {
             Some(tex) => tex.set(image, egui::TextureOptions::LINEAR),
             None => {
@@ -52,6 +66,32 @@ impl FewApp {
         self.texture.as_ref().map(|t| t.id()).unwrap_or_default()
     }
 
+    /// Advance the simulation and schedule the next repaint (ARCHITECTURE.md section 4).
+    /// Returns true when a new frame should be uploaded.
+    fn sim_frame(&mut self, ctx: &egui::Context, now: f64, peeked: bool, focused: bool) -> bool {
+        let visible = !peeked;
+        let smoke = self.max_frames.is_some();
+        let present = smoke || self.sim.present_gate(now, focused);
+        let ticks = if present {
+            self.sim.frame(now, visible)
+        } else {
+            0
+        };
+        // Paused or peeked: no repaint request, the loop sleeps until input.
+        if visible && (!self.sim.paused || smoke) {
+            if focused || smoke {
+                ctx.request_repaint();
+            } else {
+                ctx.request_repaint_after(Duration::from_secs_f64(
+                    self.sim
+                        .until_present(now)
+                        .max(clock::UNFOCUSED_PERIOD / 4.0),
+                ));
+            }
+        }
+        present && (ticks > 0 || self.sim.dirty())
+    }
+
     /// Mirror shell state and normal-state geometry into the settings store.
     fn record_settings(&mut self, outer: Option<Rect>, transition: bool) {
         let w = &mut self.store.current.window;
@@ -59,6 +99,14 @@ impl FewApp {
         w.pin_on_top = self.shell.pinned;
         w.opacity = self.shell.opacity;
         w.edge_peek = self.shell.edge_peek;
+        let s = &mut self.store.current.simulation;
+        s.mode = match self.sim.engine.mode() {
+            Mode::Fluid => "fluid",
+            Mode::Em => "em",
+        }
+        .to_string();
+        s.speed = self.sim.speed;
+        let w = &mut self.store.current.window;
         if transition || self.shell.is_peeked() {
             return;
         }
@@ -80,13 +128,31 @@ impl FewApp {
         outer: Option<Rect>,
         monitor: Option<egui::Vec2>,
     ) {
-        let (expand, pin) = ctx.input(|i| {
-            let plain = i.modifiers.is_none();
-            (
-                plain && i.key_pressed(Key::E),
-                plain && i.key_pressed(Key::P),
-            )
-        });
+        let pressed = |k: Key| ctx.input(|i| i.modifiers.is_none() && i.key_pressed(k));
+        let (expand, pin) = (pressed(Key::E), pressed(Key::P));
+        if pressed(Key::Space) {
+            self.sim.toggle_pause();
+        }
+        if pressed(Key::Period) {
+            self.sim.single_step();
+        }
+        if pressed(Key::OpenBracket) {
+            self.sim.speed_step(false);
+        }
+        if pressed(Key::CloseBracket) {
+            self.sim.speed_step(true);
+        }
+        if pressed(Key::C) {
+            self.sim.cycle_colormap();
+        }
+        if pressed(Key::M) {
+            let next = match self.sim.engine.mode() {
+                Mode::Fluid => Mode::Em,
+                Mode::Em => Mode::Fluid,
+            };
+            self.sim
+                .push(few_core::command::SimCommand::SwitchMode(next));
+        }
         if expand {
             for cmd in self.shell.toggle_expanded(outer, monitor) {
                 ctx.send_viewport_cmd(cmd);
@@ -156,7 +222,12 @@ impl eframe::App for FewApp {
         self.store.tick(inp.now);
 
         let peeked = self.shell.is_peeked();
-        let id = (!peeked).then(|| self.upload(&ctx));
+        let focused = ctx.input(|i| i.viewport().focused.unwrap_or(true));
+        let present = self.sim_frame(&ctx, inp.now, peeked, focused);
+        let id = present
+            .then(|| self.upload(&ctx))
+            .or(self.texture.as_ref().map(|t| t.id()));
+        let id = if peeked { None } else { id };
         let opacity = self.shell.opacity;
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
@@ -179,13 +250,6 @@ impl eframe::App for FewApp {
         if self.max_frames.is_some_and(|n| self.frames >= n) {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
-        if peeked {
-            return;
-        }
-        self.step = self.step.wrapping_add(1);
-        // Continuous while animating; a0004 replaces this with the throttled scheduler.
-        // While peeked nothing is requested: OS pointer events wake the loop.
-        ctx.request_repaint();
         if let Some(secs) = self.shell.next_deadline(inp.now) {
             ctx.request_repaint_after(Duration::from_secs_f64(secs));
         }
