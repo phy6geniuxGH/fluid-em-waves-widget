@@ -6,6 +6,7 @@ use eframe::egui::{self, Color32, Key, Rect, Sense, ViewportCommand};
 
 use few_core::command::{Mode, ResolutionTier};
 
+use crate::cli::Cli;
 use crate::clock;
 use crate::settings::Store;
 use crate::sim::SimDriver;
@@ -22,13 +23,16 @@ pub struct FewApp {
     texture: Option<egui::TextureHandle>,
     frames: u32,
     max_frames: Option<u32>,
+    screenshot: Option<std::path::PathBuf>,
+    shot_requested_at: Option<u32>,
+    shot: std::sync::Arc<std::sync::Mutex<Option<std::sync::Arc<egui::ColorImage>>>>,
     tray: Option<Tray>,
     hidden: bool,
     quitting: bool,
 }
 
 impl FewApp {
-    pub fn new(ctx: &egui::Context, store: Store, max_frames: Option<u32>) -> Self {
+    pub fn new(ctx: &egui::Context, store: Store, cli: Cli) -> Self {
         let w = &store.current.window;
         let mut shell = Shell::default();
         shell.expanded = w.expanded;
@@ -36,11 +40,12 @@ impl FewApp {
         shell.set_opacity(w.opacity);
         shell.edge_peek = w.edge_peek;
         let s = &store.current.simulation;
-        let mode = if s.mode == "em" {
+        let saved = if s.mode == "em" {
             Mode::Em
         } else {
             Mode::Fluid
         };
+        let mode = cli.preset.map(|p| p.mode()).or(cli.mode).unwrap_or(saved);
         let tier = match s.resolution.as_str() {
             "low" => ResolutionTier::Low,
             "high" => ResolutionTier::High,
@@ -48,13 +53,19 @@ impl FewApp {
         };
         let mut sim = SimDriver::new(mode, tier);
         sim.speed = clock::snap_speed(s.speed);
+        if let Some(preset) = cli.preset {
+            sim.push(few_core::command::SimCommand::LoadPreset(preset));
+        }
         Self {
             shell,
             store,
             sim,
             texture: None,
             frames: 0,
-            max_frames,
+            max_frames: cli.frames,
+            screenshot: cli.screenshot,
+            shot_requested_at: None,
+            shot: Default::default(),
             tray: Tray::new(
                 ctx,
                 TOKENS.accent.to_array()[..3].try_into().unwrap_or([0; 3]),
@@ -109,6 +120,42 @@ impl FewApp {
             }
         }
         present
+    }
+
+    /// End of a `--frames` run: close, or capture the window first with `--screenshot`.
+    fn finish_smoke(&mut self, ctx: &egui::Context) {
+        let Some(path) = self.screenshot.clone() else {
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+            return;
+        };
+        let slot = self.shot.clone();
+        let requested = *self.shot_requested_at.get_or_insert_with(|| {
+            let wake = ctx.clone();
+            ctx.request_screenshot(move |img| {
+                if let Ok(mut s) = slot.lock() {
+                    *s = Some(img);
+                }
+                wake.request_repaint();
+            });
+            self.frames
+        });
+        let image = self.shot.lock().ok().and_then(|mut s| s.take());
+        if let Some(img) = image {
+            let [w, h] = img.resolution();
+            let rgba: Vec<u8> = img
+                .pixels()
+                .iter()
+                .flat_map(|c| c.to_srgba_unmultiplied())
+                .collect();
+            if let Err(e) = crate::png::save(&path, w as u32, h as u32, &rgba) {
+                eprintln!("fluid_em_waves_widget: screenshot {}: {e}", path.display());
+                std::process::exit(1);
+            }
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+        } else if self.frames > requested + 120 {
+            eprintln!("fluid_em_waves_widget: screenshot never arrived");
+            std::process::exit(1);
+        }
     }
 
     fn set_hidden(&mut self, ctx: &egui::Context, hidden: bool) {
@@ -338,7 +385,7 @@ impl eframe::App for FewApp {
 
         self.frames = self.frames.wrapping_add(1);
         if self.max_frames.is_some_and(|n| self.frames >= n) {
-            ctx.send_viewport_cmd(ViewportCommand::Close);
+            self.finish_smoke(&ctx);
         }
         if let Some(secs) = self.shell.next_deadline(inp.now) {
             ctx.request_repaint_after(Duration::from_secs_f64(secs));

@@ -1,10 +1,12 @@
 //! fluid_em_waves_widget desktop app.
 //!
-//! `--frames N` renders N frames and exits 0 (native smoke test hook).
+//! Smoke and capture flags: see `cli.rs` (`--frames`, `--mode`, `--preset`, `--screenshot`).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod cli;
 mod clock;
+mod png;
 mod settings;
 mod sim;
 mod theme;
@@ -13,18 +15,15 @@ mod window;
 
 use eframe::egui;
 
-fn parse_frames() -> Option<u32> {
-    let mut args = std::env::args().skip(1);
-    while let Some(a) = args.next() {
-        if a == "--frames" {
-            return args.next().and_then(|v| v.parse().ok());
-        }
-    }
-    None
-}
-
 fn main() -> eframe::Result {
-    let max_frames = parse_frames();
+    let cli = match cli::parse(std::env::args().skip(1)) {
+        Ok(cli) => cli,
+        Err(e) => {
+            eprintln!("fluid_em_waves_widget: {e}");
+            std::process::exit(2);
+        }
+    };
+    let max_frames = cli.frames;
     // Smoke runs never touch the user's config unless FEW_CONFIG_DIR is set.
     let dir = match max_frames {
         Some(_) => std::env::var_os("FEW_CONFIG_DIR").map(Into::into),
@@ -59,7 +58,7 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| {
             theme::Theme::Dark.apply(&cc.egui_ctx);
-            Ok(Box::new(app::FewApp::new(&cc.egui_ctx, store, max_frames)))
+            Ok(Box::new(app::FewApp::new(&cc.egui_ctx, store, cli)))
         }),
     )
 }
