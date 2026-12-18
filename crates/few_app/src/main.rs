@@ -12,6 +12,10 @@ mod sim;
 mod theme;
 mod tray;
 mod window;
+#[cfg_attr(not(test), allow(dead_code))]
+mod input;
+#[cfg_attr(not(test), allow(dead_code))]
+mod input_bridge;
 
 use eframe::egui;
 

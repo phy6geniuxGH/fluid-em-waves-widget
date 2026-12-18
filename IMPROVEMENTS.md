@@ -10,3 +10,7 @@ Ideas for later. Any agent may add one. Format: idea, track, effort (S small: un
 | Coupled fluid-EM (for example magnetohydrodynamics toy) | b | L | medium | Backlog; scope change |
 | 3D modes | b | L | low | Backlog; scope change |
 | Animated 120 ms edge-peek slide and restore (UX.md section 1); MVP jumps instantly | a | S | low | Codex a0002 review Low; design adjustment for MVP |
+| Animated 150 ms top-bar fade and 600 ms cursor pill (`f=` / `r=`) on scroll | c | S | medium | UX polish (`docs/UX.md` sections 1 & 2); MVP shows instant pop |
+| Touch long-press 350 ms circular progress ring around finger | c | S | high | UX polish (`docs/UX.md` conflict #6); makes touch right-drag discoverable without text |
+| EM point-source vector markers (5 px solid/dashed ring for sine/pulse + hover halo) | c | S | high | UX polish (`docs/UX.md` section 4); makes 14 px source drag/scroll targets visible |
+| Visual brush-radius preview ring on canvas hover and scroll | c | S | medium | UX polish (`docs/UX.md` section 3); immediate spatial feedback for brush size |
