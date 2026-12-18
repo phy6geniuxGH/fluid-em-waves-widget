@@ -6,6 +6,8 @@
 mod app;
 mod settings;
 mod theme;
+#[cfg_attr(not(test), allow(dead_code))]
+mod ui_feedback;
 mod window;
 
 use eframe::egui;
