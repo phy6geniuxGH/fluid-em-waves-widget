@@ -4,6 +4,9 @@
 //! `--frames N` renders N frames and exits 0 (headless smoke test hook).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg_attr(not(test), allow(dead_code))]
+mod input;
+
 use eframe::egui;
 
 const GRID: usize = 256;
