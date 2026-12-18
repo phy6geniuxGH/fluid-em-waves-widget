@@ -1,0 +1,22 @@
+# Rust
+/target/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.pyd
+*.so
+/dist/
+uv.lock.bak
+
+# User settings never live in the repo
+config.json
+
+# OS / editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

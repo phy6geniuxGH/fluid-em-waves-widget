@@ -1,0 +1,29 @@
+[workspace]
+resolver = "2"
+members = ["crates/few_core", "crates/few_app", "crates/few_py"]
+
+[workspace.package]
+# App version v0.0.X.Y maps to semver 0.X.Y. Keep in sync with few_core::APP_VERSION.
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true
+codegen-units = 1
+panic = "abort"
+
+# Fast enough to run physics tests in debug builds.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.test]
+opt-level = 2

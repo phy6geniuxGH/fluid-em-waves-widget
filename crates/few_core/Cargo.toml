@@ -1,0 +1,11 @@
+[package]
+name = "few_core"
+description = "Fluid and electromagnetic wave solvers for fluid_em_waves_widget (no UI dependencies)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

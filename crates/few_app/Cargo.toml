@@ -1,0 +1,17 @@
+[package]
+name = "few_app"
+description = "Desktop widget for fluid_em_waves_widget"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "fluid_em_waves_widget"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+few_core = { path = "../few_core" }
+
+[lints]
+workspace = true
