@@ -10,8 +10,11 @@ name = "fluid_em_waves_widget"
 path = "src/main.rs"
 
 [dependencies]
+directories = "6.0.0"
 eframe = { version = "0.38", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
 few_core = { path = "../few_core" }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 
 [lints]
 workspace = true

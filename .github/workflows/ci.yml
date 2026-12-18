@@ -55,5 +55,8 @@ jobs:
       - name: pytest
         run: uv run pytest -q
 
+      - name: pytest slow (reference acceptance)
+        run: uv run pytest -q -m slow
+
       - name: ruff
         run: uv run ruff check

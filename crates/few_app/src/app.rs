@@ -4,14 +4,16 @@ use std::time::Duration;
 
 use eframe::egui::{self, Color32, Key, Rect, Sense, ViewportCommand};
 
+use crate::settings::Store;
 use crate::theme::ThemeTokens;
-use crate::window::{self, Shell, ShellInput};
+use crate::window::{self, Edge, Shell, ShellInput};
 
 const GRID: usize = 256;
 const TOKENS: ThemeTokens = ThemeTokens::DARK;
 
 pub struct FewApp {
     shell: Shell,
+    store: Store,
     texture: Option<egui::TextureHandle>,
     rgba: Vec<u8>,
     step: u32,
@@ -20,9 +22,16 @@ pub struct FewApp {
 }
 
 impl FewApp {
-    pub fn new(max_frames: Option<u32>) -> Self {
+    pub fn new(store: Store, max_frames: Option<u32>) -> Self {
+        let w = &store.current.window;
+        let mut shell = Shell::default();
+        shell.expanded = w.expanded;
+        shell.pinned = w.pin_on_top;
+        shell.set_opacity(w.opacity);
+        shell.edge_peek = w.edge_peek;
         Self {
-            shell: Shell::default(),
+            shell,
+            store,
             texture: None,
             rgba: Vec::new(),
             step: 0,
@@ -41,6 +50,28 @@ impl FewApp {
             }
         }
         self.texture.as_ref().map(|t| t.id()).unwrap_or_default()
+    }
+
+    /// Mirror shell state and normal-state geometry into the settings store.
+    fn record_settings(&mut self, outer: Option<Rect>, transition: bool) {
+        let w = &mut self.store.current.window;
+        w.expanded = self.shell.expanded;
+        w.pin_on_top = self.shell.pinned;
+        w.opacity = self.shell.opacity;
+        w.edge_peek = self.shell.edge_peek;
+        if transition || self.shell.is_peeked() {
+            return;
+        }
+        w.snapped_edge = self.shell.snapped().map(|e| match e {
+            Edge::Left => "left".to_string(),
+            Edge::Right => "right".to_string(),
+        });
+        if let Some(r) = outer {
+            w.x = Some(r.min.x.round());
+            w.y = Some(r.min.y.round());
+            w.width = r.width().round();
+            w.height = r.height().round();
+        }
     }
 
     fn handle_keys(
@@ -101,6 +132,10 @@ impl eframe::App for FewApp {
         [0.0, 0.0, 0.0, 0.0]
     }
 
+    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.store.flush();
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let inp = ctx.input(|i| ShellInput {
@@ -110,10 +145,15 @@ impl eframe::App for FewApp {
             pointer_inside: i.pointer.hover_pos().is_some(),
             button_down: i.pointer.any_down(),
         });
+        let was_peeked = self.shell.is_peeked();
         for cmd in self.shell.update(inp) {
             ctx.send_viewport_cmd(cmd);
         }
         self.handle_keys(&ctx, inp.outer, inp.monitor);
+        // Skip geometry on peek/restore transition frames: outer_rect is stale there.
+        let transition = was_peeked != self.shell.is_peeked();
+        self.record_settings(inp.outer, transition);
+        self.store.tick(inp.now);
 
         let peeked = self.shell.is_peeked();
         let id = (!peeked).then(|| self.upload(&ctx));

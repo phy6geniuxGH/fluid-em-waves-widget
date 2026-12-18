@@ -4,6 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
+mod settings;
 mod theme;
 mod window;
 
@@ -21,15 +22,33 @@ fn parse_frames() -> Option<u32> {
 
 fn main() -> eframe::Result {
     let max_frames = parse_frames();
+    // Smoke runs never touch the user's config unless FEW_CONFIG_DIR is set.
+    let dir = match max_frames {
+        Some(_) => std::env::var_os("FEW_CONFIG_DIR").map(Into::into),
+        None => settings::config_dir(),
+    };
+    let store = settings::Store::open(dir);
+    let w = &store.current.window;
+    let min = if w.expanded {
+        window::EXPANDED_MIN
+    } else {
+        window::COMPACT_MIN
+    };
+    let mut viewport = egui::ViewportBuilder::default()
+        .with_title(format!("fluid_em_waves_widget v{}", few_core::APP_VERSION))
+        .with_inner_size([w.width.max(min.x), w.height.max(min.y)])
+        .with_min_inner_size(min)
+        .with_decorations(false)
+        .with_transparent(true)
+        .with_resizable(true);
+    if let (Some(x), Some(y)) = (w.x, w.y) {
+        viewport = viewport.with_position([x, y]);
+    }
+    if w.pin_on_top {
+        viewport = viewport.with_always_on_top();
+    }
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title(format!("fluid_em_waves_widget v{}", few_core::APP_VERSION))
-            .with_inner_size(window::COMPACT_SIZE)
-            .with_min_inner_size(window::COMPACT_MIN)
-            .with_decorations(false)
-            .with_transparent(true)
-            .with_always_on_top()
-            .with_resizable(true),
+        viewport,
         ..Default::default()
     };
     eframe::run_native(
@@ -37,7 +56,7 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| {
             theme::Theme::Dark.apply(&cc.egui_ctx);
-            Ok(Box::new(app::FewApp::new(max_frames)))
+            Ok(Box::new(app::FewApp::new(store, max_frames)))
         }),
     )
 }
