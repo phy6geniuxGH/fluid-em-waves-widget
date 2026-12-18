@@ -143,7 +143,7 @@ pub struct InputResolver {
     pub em_permittivity: f32,
     pub em_waveform: SourceWaveform,
     pub em_pec_brush: bool,
-    mouse_drag: Option<MouseDrag>,
+    mouse_drag: Option<(MouseButton, MouseDrag)>,
     touch: TouchState,
 }
 
@@ -225,10 +225,24 @@ impl InputResolver {
     ) -> ResolvedFrame {
         let mut out = ResolvedFrame::default();
         if let InputEvent::Key(key) = event {
-            self.resolve_key(key, mode, popover_open, tray_available, &mut out);
+            if !ui_consumed || key == KeyEvent::Escape {
+                self.resolve_key(key, mode, popover_open, tray_available, &mut out);
+            }
             return out;
         }
         if ui_consumed {
+            // Cancel captured gestures on consumed release without firing a click or tap.
+            match event {
+                InputEvent::MouseUp { button, .. } => {
+                    if self.mouse_drag.is_some_and(|(b, _)| b == button) {
+                        self.mouse_drag = None;
+                    }
+                }
+                InputEvent::TouchUp { .. } => {
+                    self.touch = TouchState::Idle;
+                }
+                _ => {}
+            }
             return out;
         }
         match event {
@@ -272,21 +286,21 @@ impl InputResolver {
         em_sources: &[EmSource],
         out: &mut ResolvedFrame,
     ) {
-        if mods.alt && button == MouseButton::Primary {
-            return; // Alt+Left-drag is reserved for moving the frameless window.
+        if (mods.alt && button == MouseButton::Primary) || !canvas.contains(pos) {
+            return;
         }
         let Some((nx, ny)) = screen_to_norm(pos, canvas) else {
             return;
         };
         // Conflict priority 3: Shift+drag erases in both modes.
         if mods.shift {
-            self.mouse_drag = Some(MouseDrag::Erase);
+            self.mouse_drag = Some((button, MouseDrag::Erase));
             out.commands.push(self.erase_cmd(mode, nx, ny));
             return;
         }
         match (mode, button) {
             (Mode::Fluid, MouseButton::Primary) => {
-                self.mouse_drag = Some(MouseDrag::FluidStroke { last: pos });
+                self.mouse_drag = Some((button, MouseDrag::FluidStroke { last: pos }));
                 out.commands.push(SimCommand::FluidStroke {
                     x0: nx,
                     y0: ny,
@@ -297,7 +311,7 @@ impl InputResolver {
                 });
             }
             (Mode::Fluid, MouseButton::Secondary) => {
-                self.mouse_drag = Some(MouseDrag::FluidSolid);
+                self.mouse_drag = Some((button, MouseDrag::FluidSolid));
                 out.commands.push(SimCommand::PaintFluidSolid {
                     x: nx,
                     y: ny,
@@ -306,29 +320,35 @@ impl InputResolver {
             }
             (Mode::Em, MouseButton::Primary) => {
                 if let Some(id) = hit_test_source(pos, canvas, em_sources) {
-                    self.mouse_drag = Some(MouseDrag::EmSourcePress {
-                        id,
-                        start: pos,
-                        moved: false,
-                    });
+                    self.mouse_drag = Some((
+                        button,
+                        MouseDrag::EmSourcePress {
+                            id,
+                            start: pos,
+                            moved: false,
+                        },
+                    ));
                 } else {
-                    self.mouse_drag = Some(MouseDrag::EmEmptyPress {
-                        start: pos,
-                        moved: false,
-                    });
+                    self.mouse_drag = Some((
+                        button,
+                        MouseDrag::EmEmptyPress {
+                            start: pos,
+                            moved: false,
+                        },
+                    ));
                 }
             }
             (Mode::Em, MouseButton::Secondary) => {
                 // Conflict priority 4: Ctrl+Right-drag (or PEC toggle) overrides dielectric.
                 if mods.ctrl || self.em_pec_brush {
-                    self.mouse_drag = Some(MouseDrag::EmPec);
+                    self.mouse_drag = Some((button, MouseDrag::EmPec));
                     out.commands.push(SimCommand::PaintPec {
                         x: nx,
                         y: ny,
                         radius_cells: self.brush_radius,
                     });
                 } else {
-                    self.mouse_drag = Some(MouseDrag::EmDielectric);
+                    self.mouse_drag = Some((button, MouseDrag::EmDielectric));
                     out.commands.push(SimCommand::PaintDielectric {
                         x: nx,
                         y: ny,
@@ -348,14 +368,14 @@ impl InputResolver {
         canvas: Rect,
         out: &mut ResolvedFrame,
     ) {
-        let Some(drag) = self.mouse_drag else {
+        let Some((btn, drag)) = self.mouse_drag else {
             return;
         };
         let Some((nx, ny)) = screen_to_norm(pos, canvas) else {
             return;
         };
         if mods.shift {
-            self.mouse_drag = Some(MouseDrag::Erase);
+            self.mouse_drag = Some((btn, MouseDrag::Erase));
             out.commands.push(self.erase_cmd(mode, nx, ny));
             return;
         }
@@ -371,7 +391,7 @@ impl InputResolver {
                         dye: 1.0,
                     });
                 }
-                self.mouse_drag = Some(MouseDrag::FluidStroke { last: pos });
+                self.mouse_drag = Some((btn, MouseDrag::FluidStroke { last: pos }));
             }
             MouseDrag::FluidSolid => out.commands.push(SimCommand::PaintFluidSolid {
                 x: nx,
@@ -382,18 +402,21 @@ impl InputResolver {
             MouseDrag::EmSourcePress { id, start, moved } => {
                 let is_drag = moved || pos.distance(start) > CLICK_DRAG_THRESHOLD_PX;
                 if is_drag {
-                    self.mouse_drag = Some(MouseDrag::EmSourcePress {
-                        id,
-                        start,
-                        moved: true,
-                    });
+                    self.mouse_drag = Some((
+                        btn,
+                        MouseDrag::EmSourcePress {
+                            id,
+                            start,
+                            moved: true,
+                        },
+                    ));
                     out.commands
                         .push(SimCommand::MoveEmSource { id, x: nx, y: ny });
                 }
             }
             MouseDrag::EmEmptyPress { start, moved } => {
                 if !moved && pos.distance(start) > CLICK_DRAG_THRESHOLD_PX {
-                    self.mouse_drag = Some(MouseDrag::EmEmptyPress { start, moved: true });
+                    self.mouse_drag = Some((btn, MouseDrag::EmEmptyPress { start, moved: true }));
                 }
             }
             MouseDrag::EmDielectric => out.commands.push(SimCommand::PaintDielectric {
@@ -413,22 +436,34 @@ impl InputResolver {
     fn on_mouse_up(
         &mut self,
         pos: Pos2,
-        _button: MouseButton,
+        button: MouseButton,
         mode: Mode,
         canvas: Rect,
         out: &mut ResolvedFrame,
     ) {
-        let Some(drag) = self.mouse_drag.take() else {
+        if !self.mouse_drag.is_some_and(|(b, _)| b == button) {
+            return;
+        }
+        let Some((_, drag)) = self.mouse_drag.take() else {
             return;
         };
         if mode != Mode::Em {
             return;
         }
         match drag {
-            MouseDrag::EmSourcePress { id, moved, .. } if !moved => {
-                out.commands.push(SimCommand::ToggleEmSourceWaveform { id });
+            MouseDrag::EmSourcePress { id, start, moved } => {
+                if !moved && pos.distance(start) <= CLICK_DRAG_THRESHOLD_PX {
+                    out.commands.push(SimCommand::ToggleEmSourceWaveform { id });
+                } else if !moved {
+                    if let Some((nx, ny)) = screen_to_norm(pos, canvas) {
+                        out.commands
+                            .push(SimCommand::MoveEmSource { id, x: nx, y: ny });
+                    }
+                }
             }
-            MouseDrag::EmEmptyPress { moved, .. } if !moved => {
+            MouseDrag::EmEmptyPress { start, moved }
+                if !moved && pos.distance(start) <= CLICK_DRAG_THRESHOLD_PX =>
+            {
                 if let Some((nx, ny)) = screen_to_norm(pos, canvas) {
                     out.commands.push(SimCommand::PlaceEmSource {
                         x: nx,
@@ -452,7 +487,7 @@ impl InputResolver {
         em_sources: &[EmSource],
         out: &mut ResolvedFrame,
     ) {
-        if !delta_y.is_finite() || delta_y == 0.0 {
+        if !delta_y.is_finite() || delta_y == 0.0 || !canvas.contains(pos) {
             return;
         }
         if mode == Mode::Em {

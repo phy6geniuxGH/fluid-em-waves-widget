@@ -32,6 +32,9 @@ impl InputResolver {
         canvas: Rect,
         em_sources: &[EmSource],
     ) {
+        if !canvas.contains(pos) {
+            return;
+        }
         let hit_source = if mode == Mode::Em {
             hit_test_source(pos, canvas, em_sources)
         } else {

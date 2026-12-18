@@ -476,3 +476,141 @@ fn keyboard_shortcuts_and_escape_priority() {
     );
     assert_eq!(e4.actions, vec![UiAction::HideToTray]);
 }
+
+#[test]
+fn consumed_release_mixed_buttons_coalesced_moves_and_outside_bounds() {
+    let mut r = InputResolver::default();
+    let c = canvas();
+    let s = srcs();
+    let plain = Modifiers::default();
+
+    // 1. Canvas press -> consumed release over chrome -> return to canvas produces no paint.
+    go(
+        &mut r,
+        md(200., 200., MouseButton::Primary, plain),
+        Mode::Fluid,
+        &[],
+    );
+    let rel = r.resolve(
+        mu(10., 10., MouseButton::Primary, plain),
+        Mode::Fluid,
+        c,
+        &[],
+        true,
+        false,
+        true,
+    );
+    assert!(rel.commands.is_empty() && !r.is_dragging());
+    assert!(go(&mut r, mm(210., 210., plain), Mode::Fluid, &[])
+        .commands
+        .is_empty());
+
+    // Consumed touch release also cancels without tap burst; consumed non-global key is ignored.
+    go(
+        &mut r,
+        InputEvent::TouchDown {
+            pos: pos2(200., 200.),
+            time: 1.0,
+        },
+        Mode::Fluid,
+        &[],
+    );
+    let trel = r.resolve(
+        InputEvent::TouchUp {
+            pos: pos2(10., 10.),
+            time: 1.1,
+        },
+        Mode::Fluid,
+        c,
+        &[],
+        true,
+        false,
+        true,
+    );
+    assert!(trel.commands.is_empty() && !r.is_dragging());
+    let ckey = r.resolve(
+        InputEvent::Key(KeyEvent::Reset),
+        Mode::Fluid,
+        c,
+        &[],
+        true,
+        false,
+        true,
+    );
+    assert!(ckey.commands.is_empty());
+
+    // 2. Mixed buttons: secondary release during primary press does not toggle or end drag.
+    go(
+        &mut r,
+        md(200., 200., MouseButton::Primary, plain),
+        Mode::Em,
+        &s,
+    );
+    let wrong_up = go(
+        &mut r,
+        mu(200., 200., MouseButton::Secondary, plain),
+        Mode::Em,
+        &s,
+    );
+    assert!(wrong_up.commands.is_empty() && r.is_dragging());
+    // Coalesced distant release (> 4 px without intermediate move) moves source instead of toggling.
+    let far_up = go(
+        &mut r,
+        mu(260., 200., MouseButton::Primary, plain),
+        Mode::Em,
+        &s,
+    );
+    assert_eq!(
+        far_up.commands,
+        vec![SimCommand::MoveEmSource {
+            id: 1,
+            x: 0.65,
+            y: 0.5
+        }]
+    );
+
+    // 3. Outside starts and scrolls are rejected on all 4 edges; captured drags still clamp.
+    for out_pos in [
+        pos2(-1., 200.),
+        pos2(401., 200.),
+        pos2(200., -1.),
+        pos2(200., 401.),
+    ] {
+        let d = go(
+            &mut r,
+            md(out_pos.x, out_pos.y, MouseButton::Primary, plain),
+            Mode::Fluid,
+            &[],
+        );
+        assert!(d.commands.is_empty() && !r.is_dragging());
+        let sc = go(
+            &mut r,
+            InputEvent::Scroll {
+                pos: out_pos,
+                delta_y: 1.0,
+                mods: plain,
+            },
+            Mode::Fluid,
+            &[],
+        );
+        assert!(sc.actions.is_empty() && r.brush_radius == 8);
+    }
+    go(
+        &mut r,
+        md(200., 200., MouseButton::Primary, plain),
+        Mode::Fluid,
+        &[],
+    );
+    let clamped = go(&mut r, mm(450., -50., plain), Mode::Fluid, &[]);
+    assert_eq!(
+        clamped.commands,
+        vec![SimCommand::FluidStroke {
+            x0: 0.5,
+            y0: 0.5,
+            x1: 1.0,
+            y1: 1.0,
+            radius_cells: 8,
+            dye: 1.0
+        }]
+    );
+}
