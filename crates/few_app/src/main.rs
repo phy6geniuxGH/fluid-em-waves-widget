@@ -4,6 +4,8 @@
 //! `--frames N` renders N frames and exits 0 (headless smoke test hook).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod theme;
+
 use eframe::egui;
 
 const GRID: usize = 256;
@@ -83,6 +85,9 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "fluid_em_waves_widget",
         options,
-        Box::new(move |_cc| Ok(Box::new(SkeletonApp::new(max_frames)))),
+        Box::new(move |cc| {
+            theme::Theme::Dark.apply(&cc.egui_ctx);
+            Ok(Box::new(SkeletonApp::new(max_frames)))
+        }),
     )
 }

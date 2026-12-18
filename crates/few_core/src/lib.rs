@@ -3,6 +3,8 @@
 //! Holds every solver. No UI dependencies: the app and the Python bindings both call into
 //! this crate, so physics lives in exactly one place.
 
+pub mod colormap;
+mod colormap_luts;
 pub mod command;
 mod engine;
 pub mod grid;
@@ -14,7 +16,7 @@ pub use grid::FieldView;
 
 /// Four-part app version (`vMAJOR.INTERMEDIATE.FEATURE.PATCH`). Keep in sync with the
 /// workspace `Cargo.toml` version (`0.X.Y` for `0.0.X.Y`).
-pub const APP_VERSION: &str = "0.0.2.0";
+pub const APP_VERSION: &str = "0.0.3.0";
 
 #[cfg(test)]
 mod tests {
