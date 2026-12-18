@@ -6,27 +6,20 @@
 mod app;
 mod cli;
 mod clock;
+mod controller;
+mod icons;
+mod input;
+mod input_bridge;
 mod png;
 mod settings;
 mod sim;
 mod theme;
 mod tray;
-#[cfg_attr(not(test), allow(dead_code))]
-mod icons;
-mod theme;
-#[cfg_attr(not(test), allow(dead_code))]
 mod ui_action;
-#[cfg_attr(not(test), allow(dead_code))]
 mod ui_bar;
-#[cfg_attr(not(test), allow(dead_code))]
-mod ui_inspector;
-#[cfg_attr(not(test), allow(dead_code))]
 mod ui_feedback;
+mod ui_inspector;
 mod window;
-#[cfg_attr(not(test), allow(dead_code))]
-mod input;
-#[cfg_attr(not(test), allow(dead_code))]
-mod input_bridge;
 
 use eframe::egui;
 

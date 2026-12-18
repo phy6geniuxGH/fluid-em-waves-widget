@@ -80,6 +80,21 @@ impl SimDriver {
         self.dirty = true;
     }
 
+    /// Set the colormap of the active mode family; ignored if it belongs to the other family.
+    pub fn set_colormap(&mut self, map: Colormap) {
+        match (self.engine.mode(), map.is_diverging()) {
+            (Mode::Fluid, false) => self.fluid_map = map,
+            (Mode::Em, true) => self.em_map = map,
+            _ => return,
+        }
+        self.dirty = true;
+    }
+
+    /// Force a re-render without a tick (theme change).
+    pub fn mark_dirty(&mut self) {
+        self.dirty = true;
+    }
+
     /// True when the displayed image is stale without a tick (edits, colormap change).
     pub fn dirty(&self) -> bool {
         self.dirty

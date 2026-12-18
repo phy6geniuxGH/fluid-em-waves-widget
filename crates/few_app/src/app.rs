@@ -2,17 +2,20 @@
 
 use std::time::Duration;
 
-use eframe::egui::{self, Color32, Key, Rect, Sense, ViewportCommand};
+use eframe::egui::{self, Color32, Rect, Sense, ViewportCommand};
 
 use few_core::command::{Mode, ResolutionTier};
 
 use crate::cli::Cli;
 use crate::clock;
+use crate::controller::{self, Controller, Effect};
 use crate::settings::Store;
 use crate::sim::SimDriver;
 use crate::theme::ThemeTokens;
 use crate::tray::{self, CloseOutcome, Tray, TrayAction};
+use crate::ui_action::UiAction;
 use crate::window::{self, Edge, Shell, ShellInput};
+use crate::{ui_bar, ui_inspector};
 
 const TOKENS: ThemeTokens = ThemeTokens::DARK;
 
@@ -20,6 +23,7 @@ pub struct FewApp {
     shell: Shell,
     store: Store,
     sim: SimDriver,
+    ctrl: Controller,
     texture: Option<egui::TextureHandle>,
     frames: u32,
     max_frames: Option<u32>,
@@ -53,6 +57,10 @@ impl FewApp {
         };
         let mut sim = SimDriver::new(mode, tier);
         sim.speed = clock::snap_speed(s.speed);
+        (sim.fluid_map, sim.em_map) = controller::colormaps_from(&store.current);
+        let mut ctrl = Controller::new(&store.current);
+        let theme = cli.theme.unwrap_or(ctrl.theme);
+        ctrl.set_theme(theme, ctx, &mut sim);
         if let Some(preset) = cli.preset {
             sim.push(few_core::command::SimCommand::LoadPreset(preset));
         }
@@ -60,6 +68,7 @@ impl FewApp {
             shell,
             store,
             sim,
+            ctrl,
             texture: None,
             frames: 0,
             max_frames: cli.frames,
@@ -240,56 +249,9 @@ impl FewApp {
         }
     }
 
-    fn handle_keys(
-        &mut self,
-        ctx: &egui::Context,
-        outer: Option<Rect>,
-        monitor: Option<egui::Vec2>,
-    ) {
-        let pressed = |k: Key| ctx.input(|i| i.modifiers.is_none() && i.key_pressed(k));
-        let (expand, pin) = (pressed(Key::E), pressed(Key::P));
-        if pressed(Key::Space) {
-            self.sim.toggle_pause();
-        }
-        if pressed(Key::R) {
-            self.sim.push(few_core::command::SimCommand::Reset);
-        }
-        if pressed(Key::Period) || pressed(Key::ArrowRight) {
-            self.sim.single_step();
-        }
-        if pressed(Key::OpenBracket) {
-            self.sim.speed_step(false);
-        }
-        if pressed(Key::CloseBracket) {
-            self.sim.speed_step(true);
-        }
-        // Esc hides only when a tray can restore the window (UX.md conflict rule 8).
-        if pressed(Key::Escape) && self.tray.is_some() {
-            self.set_hidden(ctx, true);
-        }
-        if pressed(Key::C) {
-            self.sim.cycle_colormap();
-        }
-        if pressed(Key::M) {
-            let next = match self.sim.engine.mode() {
-                Mode::Fluid => Mode::Em,
-                Mode::Em => Mode::Fluid,
-            };
-            self.sim
-                .push(few_core::command::SimCommand::SwitchMode(next));
-        }
-        if expand {
-            for cmd in self.shell.toggle_expanded(outer, monitor) {
-                ctx.send_viewport_cmd(cmd);
-            }
-        }
-        if pin {
-            ctx.send_viewport_cmd(self.shell.toggle_pin());
-        }
-    }
-
-    /// Resize border first, then window drag (top strip or Alt anywhere).
-    fn window_interaction(&self, ui: &mut egui::Ui, rect: Rect) {
+    /// Resize border, then Alt+drag anywhere (the top-bar strip drags via its own response).
+    /// Returns true when the pointer belongs to the window frame, not the canvas.
+    fn window_interaction(ui: &mut egui::Ui, rect: Rect) -> bool {
         let ctx = ui.ctx().clone();
         let (hover, pressed, alt) = ctx.input(|i| {
             (
@@ -298,23 +260,18 @@ impl FewApp {
                 i.modifiers.alt,
             )
         });
-        let Some(pos) = hover else { return };
+        let Some(pos) = hover else { return false };
         if let Some(dir) = window::resize_direction(pos, rect, window::BORDER) {
             ctx.set_cursor_icon(window::cursor_for(dir));
             if pressed {
                 ctx.send_viewport_cmd(ViewportCommand::BeginResize(dir));
             }
-            return;
+            return true;
         }
-        let in_top = pos.y - rect.min.y < window::TOP_ZONE;
-        if in_top {
-            let strip = Rect::from_min_max(rect.min, egui::pos2(rect.max.x, rect.min.y + 28.0));
-            let fill = TOKENS.bg_surface.gamma_multiply(0.85 * self.shell.opacity);
-            ui.painter().rect_filled(strip, 0.0, fill);
-        }
-        if pressed && (in_top || alt) {
+        if pressed && alt {
             ctx.send_viewport_cmd(ViewportCommand::StartDrag);
         }
+        alt
     }
 }
 
@@ -340,7 +297,6 @@ impl eframe::App for FewApp {
         for cmd in self.shell.update(inp) {
             ctx.send_viewport_cmd(cmd);
         }
-        self.handle_keys(&ctx, inp.outer, inp.monitor);
         self.handle_tray(&ctx);
         self.handle_close(&ctx);
         // Skip geometry on peek/restore transition frames: outer_rect is stale there.
@@ -357,31 +313,100 @@ impl eframe::App for FewApp {
         let present = self.sim_frame(&ctx, inp.now, hidden, active);
         // Record after commands are applied so a paused mode switch is what gets saved.
         self.record_settings(inp.outer, transition);
+        self.ctrl.record(&mut self.store.current, &self.sim);
         self.store.tick(inp.now);
         let id = present
             .then(|| self.upload(&ctx))
             .or(self.texture.as_ref().map(|t| t.id()));
         let id = if peeked { None } else { id };
         let opacity = self.shell.opacity;
+        let tray_ok = self.tray.is_some();
+        let tokens = self.ctrl.theme.tokens();
+        let mut actions: Vec<UiAction> = Vec::new();
+        let mut canvas = Rect::NOTHING;
+        let mut pointer_on_ui = false;
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ui, |ui| {
-                let rect = ui.max_rect();
-                ui.interact(rect, ui.scope_id().with("canvas"), Sense::click_and_drag());
-                if let Some(id) = id {
-                    // The field texture is opaque: draw it once with the window opacity so the
-                    // composite alpha equals the requested opacity (no backdrop layer underneath).
-                    let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-                    ui.painter().image(id, rect, uv, canvas_tint(opacity));
-                    self.window_interaction(ui, rect);
-                } else {
-                    ui.painter().rect_filled(
-                        rect,
-                        0.0,
-                        peek_accent(self.sim.engine.mode()).gamma_multiply(opacity),
+                let full = ui.max_rect();
+                let Some(id) = id else {
+                    let accent = peek_accent(tokens, self.sim.engine.mode());
+                    ui.painter()
+                        .rect_filled(full, 0.0, accent.gamma_multiply(opacity));
+                    return;
+                };
+                let rail = self.shell.expanded.then(|| {
+                    Rect::from_min_max(
+                        egui::pos2(full.max.x - ui_inspector::INSPECTOR_WIDTH, full.min.y),
+                        full.max,
+                    )
+                });
+                canvas = rail.map_or(full, |r| {
+                    Rect::from_min_max(full.min, egui::pos2(r.min.x, full.max.y))
+                });
+                // Canvas first: controls drawn later win egui's hit test.
+                let canvas_resp = ui.interact(
+                    canvas,
+                    ui.scope_id().with("canvas"),
+                    Sense::click_and_drag(),
+                );
+                // The field texture is opaque: draw it once with the window opacity so the
+                // composite alpha equals the requested opacity (no backdrop layer underneath).
+                let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+                ui.painter().image(id, canvas, uv, canvas_tint(opacity));
+                let view = self.ctrl.view(&self.sim, &self.shell, tray_ok, canvas);
+                self.ctrl
+                    .paint_overlays(ui.painter(), canvas, &self.sim, inp.now);
+                ui_bar::show_probe_chip(ui, canvas, &view);
+
+                let hover = ui.ctx().input(|i| i.pointer.hover_pos());
+                let in_top = hover.is_some_and(|p| p.y - full.min.y < window::TOP_ZONE);
+                if self.shell.expanded || in_top || view.preset_popover_open {
+                    let bar = Rect::from_min_size(
+                        canvas.min,
+                        egui::vec2(canvas.width(), ui_bar::TOP_BAR_HEIGHT),
                     );
+                    // Empty bar space drags the window; buttons drawn after it take clicks.
+                    let strip = ui.interact(bar, ui.scope_id().with("drag"), Sense::drag());
+                    if strip.drag_started() {
+                        ui.ctx().send_viewport_cmd(ViewportCommand::StartDrag);
+                    }
+                    actions.extend(ui_bar::show_top_bar(ui, bar, &view));
+                    let anchor = egui::pos2(bar.min.x + 4.0, bar.max.y + 2.0);
+                    actions.extend(ui_bar::show_preset_popover(ui, anchor, &view));
                 }
+                if let Some(rail) = rail {
+                    actions.extend(ui_inspector::show_inspector(ui, rail, &view));
+                }
+                let frame_owned = Self::window_interaction(ui, full);
+                pointer_on_ui = hover.is_some() && (frame_owned || !canvas_resp.hovered());
             });
+
+        let mut effects: Vec<Effect> = Vec::new();
+        if canvas != Rect::NOTHING {
+            let resolved =
+                self.ctrl
+                    .route_input(&ctx, canvas, pointer_on_ui, &mut self.sim, tray_ok);
+            for a in resolved {
+                effects.extend(self.ctrl.apply_input(
+                    a,
+                    &ctx,
+                    &mut self.sim,
+                    &mut self.shell,
+                    inp.now,
+                ));
+            }
+        }
+        for a in actions {
+            effects.extend(self.ctrl.apply(a, &ctx, &mut self.sim, &mut self.shell));
+        }
+        for e in effects {
+            match e {
+                Effect::Hide if tray_ok => self.set_hidden(&ctx, true),
+                Effect::Hide => {}
+                Effect::Close => ctx.send_viewport_cmd(ViewportCommand::Close),
+            }
+        }
 
         self.frames = self.frames.wrapping_add(1);
         if self.max_frames.is_some_and(|n| self.frames >= n) {
@@ -394,10 +419,10 @@ impl eframe::App for FewApp {
 }
 
 /// Peek handle colour follows the mode accent (UX.md section 1).
-fn peek_accent(mode: Mode) -> Color32 {
+fn peek_accent(tokens: ThemeTokens, mode: Mode) -> Color32 {
     match mode {
-        Mode::Fluid => TOKENS.accent,
-        Mode::Em => TOKENS.accent_em,
+        Mode::Fluid => tokens.accent,
+        Mode::Em => tokens.accent_em,
     }
 }
 
@@ -413,8 +438,8 @@ mod tests {
 
     #[test]
     fn peek_handle_follows_mode_accent() {
-        assert_eq!(peek_accent(Mode::Fluid), TOKENS.accent);
-        assert_eq!(peek_accent(Mode::Em), TOKENS.accent_em);
+        assert_eq!(peek_accent(TOKENS, Mode::Fluid), TOKENS.accent);
+        assert_eq!(peek_accent(TOKENS, Mode::Em), TOKENS.accent_em);
     }
 
     #[test]

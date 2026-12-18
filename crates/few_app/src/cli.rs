@@ -13,6 +13,7 @@ pub struct Cli {
     pub mode: Option<Mode>,
     pub preset: Option<PresetId>,
     pub screenshot: Option<PathBuf>,
+    pub theme: Option<crate::theme::Theme>,
 }
 
 /// Preset keys as used in settings and `scripts/capture.py`.
@@ -55,6 +56,13 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Cli, String> {
                 cli.preset = Some(preset_from_key(&v).ok_or(format!("unknown preset {v}"))?);
             }
             "--screenshot" => cli.screenshot = Some(PathBuf::from(value()?)),
+            "--theme" => {
+                cli.theme = Some(match value()?.as_str() {
+                    "dark" => crate::theme::Theme::Dark,
+                    "light" => crate::theme::Theme::Light,
+                    other => return Err(format!("bad --theme {other}")),
+                });
+            }
             other => return Err(format!("unknown argument {other}")),
         }
     }
@@ -126,6 +134,7 @@ mod tests {
             "--frames",
             "--frames x",
             "--mode water",
+            "--theme sepia",
             "--preset tornado",
             "--screenshot a.png",
             "--mode em --preset jet",

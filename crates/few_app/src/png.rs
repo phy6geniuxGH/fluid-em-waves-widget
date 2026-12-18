@@ -76,8 +76,14 @@ pub fn encode(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
 /// Write a PNG atomically (temp file, then rename).
 pub fn save(path: &Path, w: u32, h: u32, rgba: &[u8]) -> io::Result<()> {
     let tmp = path.with_extension("png.tmp");
-    std::fs::File::create(&tmp)?.write_all(&encode(w, h, rgba))?;
-    std::fs::rename(&tmp, path)
+    let result = std::fs::File::create(&tmp)
+        .and_then(|mut f| f.write_all(&encode(w, h, rgba)))
+        .and_then(|()| std::fs::rename(&tmp, path));
+    if result.is_err() {
+        // Never leave a partial temp file behind.
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
 }
 
 #[cfg(test)]
