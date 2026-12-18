@@ -8,6 +8,7 @@ mod clock;
 mod settings;
 mod sim;
 mod theme;
+mod tray;
 mod window;
 
 use eframe::egui;
@@ -58,7 +59,7 @@ fn main() -> eframe::Result {
         options,
         Box::new(move |cc| {
             theme::Theme::Dark.apply(&cc.egui_ctx);
-            Ok(Box::new(app::FewApp::new(store, max_frames)))
+            Ok(Box::new(app::FewApp::new(&cc.egui_ctx, store, max_frames)))
         }),
     )
 }

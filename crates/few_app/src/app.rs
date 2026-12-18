@@ -10,6 +10,7 @@ use crate::clock;
 use crate::settings::Store;
 use crate::sim::SimDriver;
 use crate::theme::ThemeTokens;
+use crate::tray::{self, CloseOutcome, Tray, TrayAction};
 use crate::window::{self, Edge, Shell, ShellInput};
 
 const TOKENS: ThemeTokens = ThemeTokens::DARK;
@@ -21,10 +22,13 @@ pub struct FewApp {
     texture: Option<egui::TextureHandle>,
     frames: u32,
     max_frames: Option<u32>,
+    tray: Option<Tray>,
+    hidden: bool,
+    quitting: bool,
 }
 
 impl FewApp {
-    pub fn new(store: Store, max_frames: Option<u32>) -> Self {
+    pub fn new(ctx: &egui::Context, store: Store, max_frames: Option<u32>) -> Self {
         let w = &store.current.window;
         let mut shell = Shell::default();
         shell.expanded = w.expanded;
@@ -51,6 +55,12 @@ impl FewApp {
             texture: None,
             frames: 0,
             max_frames,
+            tray: Tray::new(
+                ctx,
+                TOKENS.accent.to_array()[..3].try_into().unwrap_or([0; 3]),
+            ),
+            hidden: false,
+            quitting: false,
         }
     }
 
@@ -99,6 +109,58 @@ impl FewApp {
             }
         }
         present
+    }
+
+    fn set_hidden(&mut self, ctx: &egui::Context, hidden: bool) {
+        self.hidden = hidden;
+        ctx.send_viewport_cmd(ViewportCommand::Visible(!hidden));
+        if !hidden {
+            ctx.send_viewport_cmd(ViewportCommand::Focus);
+        }
+    }
+
+    fn handle_tray(&mut self, ctx: &egui::Context) {
+        let Some(actions) = self.tray.as_ref().map(Tray::poll) else {
+            return;
+        };
+        for action in actions {
+            match action {
+                TrayAction::ToggleVisible => self.set_hidden(ctx, !self.hidden),
+                TrayAction::Mode => {
+                    let next = match self.sim.engine.mode() {
+                        Mode::Fluid => Mode::Em,
+                        Mode::Em => Mode::Fluid,
+                    };
+                    self.sim
+                        .push(few_core::command::SimCommand::SwitchMode(next));
+                }
+                TrayAction::Pause => self.sim.toggle_pause(),
+                TrayAction::Reset => self.sim.push(few_core::command::SimCommand::Reset),
+                TrayAction::Pin => ctx.send_viewport_cmd(self.shell.toggle_pin()),
+                TrayAction::Quit => {
+                    self.quitting = true;
+                    ctx.send_viewport_cmd(ViewportCommand::Close);
+                }
+            }
+        }
+        if let Some(t) = &self.tray {
+            t.sync(!self.hidden, self.sim.paused, self.shell.pinned);
+        }
+    }
+
+    /// Close hides to the tray when one exists (UX.md hidden state); otherwise quits.
+    fn handle_close(&mut self, ctx: &egui::Context) {
+        if !ctx.input(|i| i.viewport().close_requested()) {
+            return;
+        }
+        let smoke = self.max_frames.is_some_and(|n| self.frames + 1 >= n);
+        match tray::close_outcome(self.tray.is_some(), self.quitting || smoke) {
+            CloseOutcome::Hide => {
+                ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+                self.set_hidden(ctx, true);
+            }
+            CloseOutcome::Quit => {}
+        }
     }
 
     /// Mirror shell state and normal-state geometry into the settings store.
@@ -153,6 +215,10 @@ impl FewApp {
         }
         if pressed(Key::CloseBracket) {
             self.sim.speed_step(true);
+        }
+        // Esc hides only when a tray can restore the window (UX.md conflict rule 8).
+        if pressed(Key::Escape) && self.tray.is_some() {
+            self.set_hidden(ctx, true);
         }
         if pressed(Key::C) {
             self.sim.cycle_colormap();
@@ -228,6 +294,8 @@ impl eframe::App for FewApp {
             ctx.send_viewport_cmd(cmd);
         }
         self.handle_keys(&ctx, inp.outer, inp.monitor);
+        self.handle_tray(&ctx);
+        self.handle_close(&ctx);
         // Skip geometry on peek/restore transition frames: outer_rect is stale there.
         let transition = was_peeked != self.shell.is_peeked();
 
@@ -238,7 +306,8 @@ impl eframe::App for FewApp {
         });
         // Hovering an unfocused pinned widget counts as active (UX.md section 9).
         let active = focused || inp.pointer_inside;
-        let present = self.sim_frame(&ctx, inp.now, peeked || minimized, active);
+        let hidden = peeked || minimized || self.hidden;
+        let present = self.sim_frame(&ctx, inp.now, hidden, active);
         // Record after commands are applied so a paused mode switch is what gets saved.
         self.record_settings(inp.outer, transition);
         self.store.tick(inp.now);
