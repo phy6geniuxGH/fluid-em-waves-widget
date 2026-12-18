@@ -56,6 +56,7 @@ impl FewApp {
 
     fn upload(&mut self, ctx: &egui::Context) -> egui::TextureId {
         let (rgba, size) = self.sim.render();
+        let start = std::time::Instant::now();
         let image = egui::ColorImage::from_rgba_unmultiplied(size, rgba);
         match &mut self.texture {
             Some(tex) => tex.set(image, egui::TextureOptions::LINEAR),
@@ -63,23 +64,31 @@ impl FewApp {
                 self.texture = Some(ctx.load_texture("field", image, egui::TextureOptions::LINEAR))
             }
         }
+        // Texture conversion and submission, timed apart from rasterization.
+        self.sim.last.upload_ms = start.elapsed().as_secs_f64() * 1e3;
         self.texture.as_ref().map(|t| t.id()).unwrap_or_default()
     }
 
     /// Advance the simulation and schedule the next repaint (ARCHITECTURE.md section 4).
     /// Returns true when a new frame should be uploaded.
-    fn sim_frame(&mut self, ctx: &egui::Context, now: f64, peeked: bool, focused: bool) -> bool {
-        let visible = !peeked;
+    fn sim_frame(&mut self, ctx: &egui::Context, now: f64, hidden: bool, active: bool) -> bool {
+        let visible = !hidden;
         let smoke = self.max_frames.is_some();
-        let present = smoke || self.sim.present_gate(now, focused);
-        let ticks = if present {
+        // Edits apply at once, whatever the presentation gate says.
+        self.sim.apply_pending();
+        // Hidden frames bypass the gate so the clock resets on entry and credits no
+        // hidden time on restore.
+        let gate = smoke || hidden || self.sim.present_gate(now, active);
+        let ticks = if gate {
             self.sim.frame(now, visible)
         } else {
             0
         };
-        // Paused or peeked: no repaint request, the loop sleeps until input.
-        if visible && (!self.sim.paused || smoke) {
-            if focused || smoke {
+        let present = visible && gate && (ticks > 0 || self.sim.dirty());
+        // Paused, hidden, minimized or peeked with nothing pending: no repaint request.
+        // Pending paused work (edit, single step) wakes at the next permitted presentation.
+        if visible && (!self.sim.paused || self.sim.pending() || smoke) {
+            if active || smoke {
                 ctx.request_repaint();
             } else {
                 ctx.request_repaint_after(Duration::from_secs_f64(
@@ -89,7 +98,7 @@ impl FewApp {
                 ));
             }
         }
-        present && (ticks > 0 || self.sim.dirty())
+        present
     }
 
     /// Mirror shell state and normal-state geometry into the settings store.
@@ -221,8 +230,6 @@ impl eframe::App for FewApp {
         self.handle_keys(&ctx, inp.outer, inp.monitor);
         // Skip geometry on peek/restore transition frames: outer_rect is stale there.
         let transition = was_peeked != self.shell.is_peeked();
-        self.record_settings(inp.outer, transition);
-        self.store.tick(inp.now);
 
         let peeked = self.shell.is_peeked();
         let (focused, minimized) = ctx.input(|i| {
@@ -232,6 +239,9 @@ impl eframe::App for FewApp {
         // Hovering an unfocused pinned widget counts as active (UX.md section 9).
         let active = focused || inp.pointer_inside;
         let present = self.sim_frame(&ctx, inp.now, peeked || minimized, active);
+        // Record after commands are applied so a paused mode switch is what gets saved.
+        self.record_settings(inp.outer, transition);
+        self.store.tick(inp.now);
         let id = present
             .then(|| self.upload(&ctx))
             .or(self.texture.as_ref().map(|t| t.id()));

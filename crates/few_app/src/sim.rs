@@ -15,6 +15,7 @@ pub struct FrameTimes {
     pub ticks: u32,
     pub solver_ms: f64,
     pub render_ms: f64,
+    pub upload_ms: f64,
 }
 
 pub struct SimDriver {
@@ -93,18 +94,29 @@ impl SimDriver {
         self.clock.until_present(now)
     }
 
+    /// Apply queued edits now, independent of the presentation gate (paused edits show at
+    /// once). Invalid batches are dropped whole; the engine applies nothing on error.
+    pub fn apply_pending(&mut self) {
+        if self.queue.is_empty() {
+            return;
+        }
+        let batch = TickBatch {
+            tick: self.engine.tick(),
+            commands: std::mem::take(&mut self.queue),
+        };
+        let _ = self.engine.apply_batch(&batch);
+    }
+
+    /// True while work is waiting for the next presented frame.
+    pub fn pending(&self) -> bool {
+        self.dirty || !self.queue.is_empty() || self.clock.step_pending()
+    }
+
     /// Apply queued commands, then advance the ticks owed. `visible` is false when hidden
     /// or peeked. Returns the number of ticks advanced.
     pub fn frame(&mut self, now: f64, visible: bool) -> u32 {
         let start = Instant::now();
-        if !self.queue.is_empty() {
-            let batch = TickBatch {
-                tick: self.engine.tick(),
-                commands: std::mem::take(&mut self.queue),
-            };
-            // Invalid batches are dropped whole; the engine applies nothing on error.
-            let _ = self.engine.apply_batch(&batch);
-        }
+        self.apply_pending();
         let ticks = self.clock.advance(now, self.speed, visible && !self.paused);
         for _ in 0..ticks {
             self.engine.step();
@@ -173,6 +185,21 @@ mod tests {
         assert_eq!(d.frame(1.0, true), 0);
         assert_eq!(d.engine.tick(), 0);
         assert!(d.engine.mask().values.iter().any(|&m| m != 0));
+    }
+
+    #[test]
+    fn apply_pending_without_frame() {
+        let mut d = SimDriver::new(Mode::Fluid, ResolutionTier::Low);
+        d.paused = true;
+        d.push(SimCommand::PaintFluidSolid {
+            x: 0.5,
+            y: 0.5,
+            radius_cells: 4,
+        });
+        assert!(d.pending());
+        d.apply_pending();
+        assert!(d.engine.mask().values.iter().any(|&m| m != 0));
+        assert_eq!(d.engine.tick(), 0);
     }
 
     #[test]

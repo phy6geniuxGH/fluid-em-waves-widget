@@ -35,6 +35,11 @@ impl Clock {
         self.single_step = true;
     }
 
+    /// True while a requested single step has not been consumed.
+    pub fn step_pending(&self) -> bool {
+        self.single_step
+    }
+
     /// Ticks to advance this displayed frame. `running` is false when paused, hidden or peeked.
     pub fn advance(&mut self, now: f64, speed: f32, running: bool) -> u32 {
         let single = std::mem::take(&mut self.single_step);
@@ -163,7 +168,9 @@ mod tests {
     fn single_step_consumed_exactly_once() {
         let mut c = Clock::default();
         c.request_single_step();
+        assert!(c.step_pending());
         assert_eq!(c.advance(1.0, 1.0, false), 1);
+        assert!(!c.step_pending());
         assert_eq!(c.advance(1.1, 1.0, false), 0);
     }
 
