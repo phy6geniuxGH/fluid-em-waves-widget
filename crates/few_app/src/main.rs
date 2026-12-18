@@ -20,6 +20,8 @@ mod ui_action;
 mod ui_bar;
 #[cfg_attr(not(test), allow(dead_code))]
 mod ui_inspector;
+#[cfg_attr(not(test), allow(dead_code))]
+mod ui_feedback;
 mod window;
 #[cfg_attr(not(test), allow(dead_code))]
 mod input;
