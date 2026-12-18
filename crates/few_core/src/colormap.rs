@@ -43,6 +43,57 @@ impl Colormap {
         matches!(self, Colormap::Berlin | Colormap::Vik | Colormap::PuOr)
     }
 
+    /// Stable lowercase key persisted in `settings.appearance`.
+    pub const fn as_key(self) -> &'static str {
+        match self {
+            Colormap::Berlin => "berlin",
+            Colormap::Vik => "vik",
+            Colormap::PuOr => "puor",
+            Colormap::Viridis => "viridis",
+            Colormap::Cividis => "cividis",
+            Colormap::Inferno => "inferno",
+            Colormap::Mako => "mako",
+        }
+    }
+
+    /// Parses any of the 7 colormap keys (ASCII case-insensitive), returning `None` on unknown.
+    pub fn from_key(key: &str) -> Option<Self> {
+        if key.eq_ignore_ascii_case("berlin") {
+            Some(Colormap::Berlin)
+        } else if key.eq_ignore_ascii_case("vik") {
+            Some(Colormap::Vik)
+        } else if key.eq_ignore_ascii_case("puor") {
+            Some(Colormap::PuOr)
+        } else if key.eq_ignore_ascii_case("viridis") {
+            Some(Colormap::Viridis)
+        } else if key.eq_ignore_ascii_case("cividis") {
+            Some(Colormap::Cividis)
+        } else if key.eq_ignore_ascii_case("inferno") {
+            Some(Colormap::Inferno)
+        } else if key.eq_ignore_ascii_case("mako") {
+            Some(Colormap::Mako)
+        } else {
+            None
+        }
+    }
+
+    /// Default colormap for a simulation mode (`Viridis` for Fluid, `Berlin` for EM).
+    pub const fn default_for_mode(mode: Mode) -> Self {
+        match mode {
+            Mode::Fluid => Colormap::Viridis,
+            Mode::Em => Colormap::Berlin,
+        }
+    }
+
+    /// Parses a colormap key constrained to the mode's family (sequential for Fluid, diverging
+    /// for EM), falling back to [`Self::default_for_mode`] on unknown or cross-family keys.
+    pub fn from_key_for_mode(key: &str, mode: Mode) -> Self {
+        match Self::from_key(key) {
+            Some(map) if map.is_diverging() == (mode == Mode::Em) => map,
+            _ => Self::default_for_mode(mode),
+        }
+    }
+
     /// Returns the 256-entry RGB lookup table for this colormap.
     pub const fn lut(self) -> &'static [[u8; 3]; 256] {
         match self {
@@ -438,6 +489,42 @@ mod tests {
             [0x47, 0x55, 0x69]
         };
         assert_eq!(&em_rgba[p_idx..p_idx + 3], &expected_pec);
+    }
+
+    #[test]
+    fn colormap_key_round_trip_and_mode_family_fallback() {
+        for &m in Colormap::DIVERGING
+            .iter()
+            .chain(Colormap::SEQUENTIAL.iter())
+        {
+            assert_eq!(Colormap::from_key(m.as_key()), Some(m));
+            assert_eq!(Colormap::from_key(&m.as_key().to_uppercase()), Some(m));
+        }
+        assert_eq!(Colormap::from_key("unknown"), None);
+        assert_eq!(Colormap::default_for_mode(Mode::Fluid), Colormap::Viridis);
+        assert_eq!(Colormap::default_for_mode(Mode::Em), Colormap::Berlin);
+
+        // Same-family keys resolve; cross-family and unknown keys fall back to mode default.
+        assert_eq!(
+            Colormap::from_key_for_mode("mako", Mode::Fluid),
+            Colormap::Mako
+        );
+        assert_eq!(
+            Colormap::from_key_for_mode("berlin", Mode::Fluid),
+            Colormap::Viridis
+        );
+        assert_eq!(
+            Colormap::from_key_for_mode("puor", Mode::Em),
+            Colormap::PuOr
+        );
+        assert_eq!(
+            Colormap::from_key_for_mode("viridis", Mode::Em),
+            Colormap::Berlin
+        );
+        assert_eq!(
+            Colormap::from_key_for_mode("bogus", Mode::Em),
+            Colormap::Berlin
+        );
     }
 
     #[test]
