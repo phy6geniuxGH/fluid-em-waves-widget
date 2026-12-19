@@ -31,6 +31,8 @@ pub(crate) fn build_em_preset(
         Grid2D::new(width, height, 1.0f32).map_err(|_| PresetError::InvalidDimensions)?;
     let mut sources = Vec::new();
     let mut line_source = None;
+    let mut pulse_sigma_steps = None;
+    let mut pulse_n0_steps = None;
     let mut pulse_repeat_steps = None;
 
     match id {
@@ -45,6 +47,8 @@ pub(crate) fn build_em_preset(
         }
         PresetId::CornerReflector => {
             let (src, repeat) = build_corner_reflector(width, height, &mut mask);
+            pulse_sigma_steps = src.pulse_sigma_steps;
+            pulse_n0_steps = src.pulse_n0_steps;
             sources.push(src);
             pulse_repeat_steps = Some(repeat);
         }
@@ -64,6 +68,8 @@ pub(crate) fn build_em_preset(
         pml_cells: EM_PML_CELLS,
         sources,
         line_source,
+        pulse_sigma_steps,
+        pulse_n0_steps,
         pulse_repeat_steps,
     })
 }
@@ -84,6 +90,8 @@ pub fn build_pt_e05_double_slit() -> Result<EmPresetData, PresetError> {
         pml_cells: EM_PML_CELLS,
         sources: Vec::new(),
         line_source: Some(line),
+        pulse_sigma_steps: None,
+        pulse_n0_steps: None,
         pulse_repeat_steps: None,
     })
 }
@@ -99,6 +107,8 @@ pub fn preset_em_sources(id: PresetId, height: usize) -> Vec<EmSourceSpec> {
             phase_rad: 0.0,
             amplitude: 1.2,
             ramp_steps: 96,
+            pulse_sigma_steps: None,
+            pulse_n0_steps: None,
         }],
         PresetId::CornerReflector => vec![EmSourceSpec {
             norm_x: 0.48,
@@ -107,7 +117,9 @@ pub fn preset_em_sources(id: PresetId, height: usize) -> Vec<EmSourceSpec> {
             freq: 1.0 / 14.0,
             phase_rad: 0.0,
             amplitude: 1.0,
-            ramp_steps: 40,
+            ramp_steps: 0,
+            pulse_sigma_steps: Some(18.0),
+            pulse_n0_steps: Some(40),
         }],
         PresetId::PhasedArray => build_phased_array_sources(height, 3, PHASED_ARRAY_PHASE_STEP),
         _ => Vec::new(),
@@ -132,6 +144,8 @@ pub fn build_phased_array_sources(
                 phase_rad: k as f32 * phase_step_rad,
                 amplitude: 1.0,
                 ramp_steps: 120,
+                pulse_sigma_steps: None,
+                pulse_n0_steps: None,
             }
         })
         .collect()
@@ -299,6 +313,8 @@ fn build_waveguide_bend(
         phase_rad: 0.0,
         amplitude: 1.2,
         ramp_steps: 96,
+        pulse_sigma_steps: None,
+        pulse_n0_steps: None,
     })
 }
 
@@ -310,13 +326,13 @@ fn build_corner_reflector(w: usize, h: usize, mask: &mut Grid2D<u8>) -> (EmSourc
     let y0 = normalized_to_cell(0.36, h).unwrap_or(EM_PML_CELLS);
 
     let m = mask.as_mut_slice();
-    for y in y0..=(y_v + wall).min(h - 1) {
+    for y in y0..(y_v + wall).min(h) {
         for x in x_v..(x_v + wall).min(w) {
             m[y * w + x] = 1;
         }
     }
     for y in y_v..(y_v + wall).min(h) {
-        for x in x0..=(x_v + wall).min(w - 1) {
+        for x in x0..(x_v + wall).min(w) {
             m[y * w + x] = 1;
         }
     }
@@ -336,7 +352,9 @@ fn build_corner_reflector(w: usize, h: usize, mask: &mut Grid2D<u8>) -> (EmSourc
             freq: 1.0 / 14.0,
             phase_rad: 0.0,
             amplitude: 1.0,
-            ramp_steps: 40,
+            ramp_steps: 0,
+            pulse_sigma_steps: Some(18.0),
+            pulse_n0_steps: Some(40),
         },
         repeat_steps,
     )

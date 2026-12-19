@@ -358,6 +358,8 @@ mod tests {
                 waveform: SourceWaveform::Sine,
                 freq: 0.05,
                 phase_rad: 0.0,
+                amplitude: 1.0,
+                ramp_steps: 0,
             },
             EmSource {
                 id: 2,
@@ -366,6 +368,8 @@ mod tests {
                 waveform: SourceWaveform::GaussianPulse,
                 freq: 0.08,
                 phase_rad: 0.0,
+                amplitude: 1.0,
+                ramp_steps: 0,
             },
         ];
         let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {

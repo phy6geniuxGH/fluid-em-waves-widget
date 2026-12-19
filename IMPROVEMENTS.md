@@ -9,6 +9,7 @@ Ideas for later. Any agent may add one. Format: idea, track, effort (S small: un
 | Python scripting console | b | L | medium | Backlog |
 | Coupled fluid-EM (for example magnetohydrodynamics toy) | b | L | medium | Backlog; scope change |
 | 3D modes | b | L | low | Backlog; scope change |
+| Multigrid pressure projection for smooth residuals at fixed frame budget | b | L | high | Compare with 100 red-black sweeps on PT-F04. Reusing previous pressure increased mean divergence in the evolving cylinder test. |
 | Animated 120 ms edge-peek slide and restore (UX.md section 1); MVP jumps instantly | a | S | low | Codex a0002 review Low; design adjustment for MVP |
 | Animated 150 ms top-bar fade and 600 ms cursor pill (`f=` / `r=`) on scroll | c | S | medium | UX polish (`docs/UX.md` sections 1 & 2); MVP shows instant pop |
 | Touch long-press 350 ms circular progress ring around finger | c | S | high | UX polish (`docs/UX.md` conflict #6); makes touch right-drag discoverable without text |

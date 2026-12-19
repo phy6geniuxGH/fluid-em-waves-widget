@@ -16,6 +16,8 @@ fn srcs() -> Vec<EmSource> {
             waveform: SourceWaveform::Sine,
             freq: 0.05,
             phase_rad: 0.0,
+            amplitude: 1.0,
+            ramp_steps: 0,
         },
         EmSource {
             id: 2,
@@ -24,6 +26,8 @@ fn srcs() -> Vec<EmSource> {
             waveform: SourceWaveform::GaussianPulse,
             freq: 0.05,
             phase_rad: 0.0,
+            amplitude: 1.0,
+            ramp_steps: 0,
         },
     ]
 }

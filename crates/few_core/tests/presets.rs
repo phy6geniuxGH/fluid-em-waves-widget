@@ -228,3 +228,147 @@ fn one_batch_matches_two_batches_for_preset_count_edit_and_erase() {
         assert_eq!(one.em_sources(), two.em_sources());
     }
 }
+
+#[test]
+fn fluid_driver_fields_match_presets_spec() {
+    use few_core::presets::{FluidDyeBand, PresetDrivers};
+
+    let load = |id| {
+        let mut engine = SimulationEngine::new(Mode::Fluid, ResolutionTier::Medium);
+        engine
+            .apply_batch(&TickBatch {
+                tick: 0,
+                commands: vec![SimCommand::LoadPreset(id)],
+            })
+            .expect("load fluid preset");
+        engine
+    };
+
+    let vk = load(PresetId::VonKarman);
+    let PresetDrivers::Fluid(d) = vk.preset_drivers() else {
+        panic!("expected fluid drivers");
+    };
+    let inflow = d.inflow.expect("von_karman inflow");
+    assert_eq!(inflow.x_min_norm, 0.0);
+    assert_eq!(inflow.x_max_norm, 0.02);
+    assert_eq!(inflow.v_amp, 0.08);
+    assert_eq!(inflow.v_period, 4.0);
+    assert_eq!(inflow.v_steps, Some(30));
+    assert!(inflow.balanced_outlet);
+    assert_eq!(inflow.outlet_x_min_norm, Some(0.98));
+    assert!(d.lid_dye_refresh.is_none());
+
+    let jet = load(PresetId::Jet);
+    let PresetDrivers::Fluid(d) = jet.preset_drivers() else {
+        panic!("expected fluid drivers");
+    };
+    let inflow = d.inflow.expect("jet inflow");
+    assert_eq!(inflow.x_min_norm, 0.01);
+    assert_eq!(inflow.x_max_norm, 0.05);
+    assert_eq!(inflow.v_amp, 0.05);
+    assert_eq!(inflow.v_period, 3.0);
+    assert_eq!(inflow.v_steps, None);
+    assert!(!inflow.balanced_outlet);
+    assert_eq!(inflow.outlet_x_min_norm, None);
+
+    let lid = load(PresetId::LidCavity);
+    let PresetDrivers::Fluid(d) = lid.preset_drivers() else {
+        panic!("expected fluid drivers");
+    };
+    assert_eq!(d.lid_speed, Some(2.2));
+    assert_eq!(
+        d.lid_dye_refresh,
+        Some(FluidDyeBand {
+            y_norm: 0.96,
+            x_min_norm: 0.10,
+            x_max_norm: 0.30,
+            dye_value: 0.8,
+        })
+    );
+}
+
+#[test]
+fn em_source_amplitude_ramp_and_pulse_drivers_preserved_on_engine() {
+    use few_core::command::SourceWaveform;
+    use few_core::presets::PresetDrivers;
+
+    let mut wg = SimulationEngine::new(Mode::Em, ResolutionTier::Medium);
+    wg.apply_batch(&TickBatch {
+        tick: 0,
+        commands: vec![SimCommand::LoadPreset(PresetId::WaveguideBend)],
+    })
+    .unwrap();
+    let s = wg.em_sources()[0];
+    assert_eq!(s.amplitude, 1.2);
+    assert_eq!(s.ramp_steps, 96);
+
+    for (tier, expected_repeat) in [
+        (ResolutionTier::Low, 560),
+        (ResolutionTier::Medium, 1000),
+        (ResolutionTier::High, 1440),
+    ] {
+        let mut cr = SimulationEngine::new(Mode::Em, tier);
+        cr.apply_batch(&TickBatch {
+            tick: 0,
+            commands: vec![SimCommand::LoadPreset(PresetId::CornerReflector)],
+        })
+        .unwrap();
+        let s = cr.em_sources()[0];
+        assert_eq!(s.amplitude, 1.0);
+        assert_eq!(s.ramp_steps, 0);
+        let PresetDrivers::Em(d) = cr.preset_drivers() else {
+            panic!("expected EM drivers");
+        };
+        assert_eq!(d.pulse_sigma_steps, Some(18.0));
+        assert_eq!(d.pulse_n0_steps, Some(40));
+        assert_eq!(d.pulse_repeat_steps, Some(expected_repeat));
+    }
+
+    let mut pa = SimulationEngine::new(Mode::Em, ResolutionTier::Medium);
+    pa.apply_batch(&TickBatch {
+        tick: 0,
+        commands: vec![SimCommand::LoadPreset(PresetId::PhasedArray)],
+    })
+    .unwrap();
+    assert_eq!(pa.em_sources().len(), 3);
+    for s in pa.em_sources() {
+        assert_eq!(s.amplitude, 1.0);
+        assert_eq!(s.ramp_steps, 120);
+    }
+
+    let mut custom = SimulationEngine::new(Mode::Em, ResolutionTier::Low);
+    custom
+        .apply_batch(&TickBatch {
+            tick: 0,
+            commands: vec![SimCommand::PlaceEmSource {
+                x: 0.5,
+                y: 0.5,
+                waveform: SourceWaveform::Sine,
+                freq: 0.05,
+                phase_rad: 0.0,
+            }],
+        })
+        .unwrap();
+    assert_eq!(custom.em_sources()[0].amplitude, 1.0);
+    assert_eq!(custom.em_sources()[0].ramp_steps, 0);
+}
+
+#[test]
+fn corner_reflector_mirrors_have_exact_three_cell_corner_without_tabs() {
+    use few_core::grid::normalized_to_cell;
+
+    for &tier in &ALL_TIERS {
+        let n = tier.side(Mode::Em);
+        let PresetData::Em(e) = build_preset(PresetId::CornerReflector, n, n).unwrap() else {
+            panic!("expected EM preset");
+        };
+        let m = e.mask.view();
+        let x_v = normalized_to_cell(0.76, n).unwrap();
+        let y_v = normalized_to_cell(0.76, n).unwrap();
+        // Outer 3x3 corner block is solid PEC.
+        assert_eq!(m.values[(y_v + 2) * n + (x_v + 2)], 1);
+        // No 1-cell protruding tabs at +3 beyond the 3-cell thickness.
+        assert_eq!(m.values[(y_v + 3) * n + x_v], 0);
+        assert_eq!(m.values[y_v * n + (x_v + 3)], 0);
+    }
+}

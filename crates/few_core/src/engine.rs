@@ -1,9 +1,9 @@
-//! Renderable staging state. Dynamics and preset geometry arrive with the solvers.
-//! Fluid edits currently stamp dye at the endpoint only. No forces are integrated.
+//! Fixed-step fluid simulation and wave staging state.
 use crate::command::{
     CommandError, EmSource, MaterialKind, Mode, ProbeSample, ResolutionTier, SimCommand,
     SourceWaveform, TickBatch,
 };
+use crate::fluid::{Component, Fluid};
 use crate::grid::{normalized_to_cell, FieldView, Grid2D, GridError};
 use crate::presets::{
     self, EmPresetDrivers, FluidPresetDrivers, PresetData, PresetDrivers, PresetId,
@@ -23,11 +23,7 @@ pub enum Field {
 }
 
 enum State {
-    Fluid {
-        dye: Grid2D<f32>,
-        speed: Grid2D<f32>,
-        pressure: Grid2D<f32>,
-    },
+    Fluid(Box<Fluid>),
     Em {
         ez: Grid2D<f32>,
         h_mag: Grid2D<f32>,
@@ -44,11 +40,11 @@ impl Fields {
     fn new(mode: Mode, w: usize, h: usize) -> Result<Self, GridError> {
         let grid = |v| Grid2D::new(w, h, v);
         let state = match mode {
-            Mode::Fluid => State::Fluid {
-                dye: grid(0.)?,
-                speed: grid(0.)?,
-                pressure: grid(0.)?,
-            },
+            Mode::Fluid => {
+                let mut fluid = Fluid::new(w, h, false).expect("validated tier");
+                fluid.confinement = 0.2;
+                State::Fluid(Box::new(fluid))
+            }
             Mode::Em => State::Em {
                 ez: grid(0.)?,
                 h_mag: grid(0.)?,
@@ -63,19 +59,12 @@ impl Fields {
 
     fn paint(&mut self, command: SimCommand) {
         use SimCommand::*;
+        let eps_r = match &mut self.state {
+            State::Fluid(fluid) => return fluid.edit(command, self.mask.as_mut_slice()),
+            State::Em { eps_r, .. } => eps_r.as_mut_slice(),
+        };
         let (x, y, r) = match command {
-            FluidStroke {
-                x1,
-                y1,
-                radius_cells,
-                ..
-            } => (x1, y1, radius_cells),
-            FluidBurst {
-                x, y, radius_cells, ..
-            }
-            | PaintFluidSolid { x, y, radius_cells }
-            | EraseFluid { x, y, radius_cells }
-            | PaintDielectric {
+            PaintDielectric {
                 x, y, radius_cells, ..
             }
             | PaintPec { x, y, radius_cells }
@@ -84,11 +73,7 @@ impl Fields {
         };
         let n = self.mask.view().w;
         let (x, y, r) = disk(x, y, r, n);
-        let rim = if matches!(self.state, State::Em { .. }) {
-            RIM
-        } else {
-            0
-        };
+        let rim = RIM;
         let range = |c: usize| c.saturating_sub(r).max(rim)..(c + r + 1).min(n - rim);
         let mask = self.mask.as_mut_slice();
         for j in range(y) {
@@ -97,29 +82,12 @@ impl Fields {
                     continue;
                 }
                 let k = j * n + i;
-                match (&mut self.state, command) {
-                    (
-                        State::Fluid { dye, .. },
-                        FluidStroke { dye: v, .. } | FluidBurst { dye: v, .. },
-                    ) if mask[k] == 0 => dye.as_mut_slice()[k] = v,
-                    (State::Fluid { dye, .. }, PaintFluidSolid { .. } | EraseFluid { .. }) => {
-                        mask[k] = u8::from(matches!(command, PaintFluidSolid { .. }));
-                        dye.as_mut_slice()[k] = 0.;
-                    }
-                    (
-                        State::Em { eps_r, .. },
-                        PaintDielectric { .. } | PaintPec { .. } | EraseEm { .. },
-                    ) => {
-                        mask[k] = u8::from(matches!(command, PaintPec { .. }));
-                        eps_r.as_mut_slice()[k] = if let PaintDielectric { eps_r: v, .. } = command
-                        {
-                            v
-                        } else {
-                            1.
-                        };
-                    }
-                    _ => {}
-                }
+                mask[k] = u8::from(matches!(command, PaintPec { .. }));
+                eps_r[k] = if let PaintDielectric { eps_r: v, .. } = command {
+                    v
+                } else {
+                    1.
+                };
             }
         }
     }
@@ -146,6 +114,7 @@ struct Controls {
 }
 
 impl Controls {
+    #[allow(clippy::too_many_arguments)]
     fn place(
         &mut self,
         x: f32,
@@ -153,6 +122,8 @@ impl Controls {
         waveform: SourceWaveform,
         freq: f32,
         phase_rad: f32,
+        amplitude: f32,
+        ramp_steps: u32,
     ) -> Result<(), CommandError> {
         let id = self.next_id;
         self.next_id = id.checked_add(1).ok_or(CommandError::SourceIdExhausted)?;
@@ -163,6 +134,8 @@ impl Controls {
             waveform,
             freq,
             phase_rad,
+            amplitude,
+            ramp_steps,
         });
         Ok(())
     }
@@ -196,7 +169,7 @@ impl Controls {
                         waveform,
                         freq,
                         phase_rad,
-                    } => self.place(clip(x), clip(y), waveform, freq, phase_rad)?,
+                    } => self.place(clip(x), clip(y), waveform, freq, phase_rad, 1.0, 0)?,
                     RemoveEmSource { id } => self.sources.retain(|s| s.id != id),
                     EraseEm { x, y, radius_cells } => {
                         let (x, y, r) = disk(x, y, radius_cells, n);
@@ -216,6 +189,8 @@ impl Controls {
                                 SourceWaveform::Sine,
                                 PHASED_ARRAY_FREQ,
                                 0.,
+                                1.0,
+                                120,
                             )?;
                         }
                         for (k, s) in self.sources.iter_mut().enumerate() {
@@ -224,6 +199,8 @@ impl Controls {
                                 + (k as f32 - (count - 1) as f32 / 2.) * PHASED_ARRAY_SPACING_CELLS
                                     / n as f32;
                             s.phase_rad = k as f32 * phase_step_rad;
+                            s.amplitude = 1.0;
+                            s.ramp_steps = 120;
                             if !s.phase_rad.is_finite() {
                                 return Err(CommandError::InvalidValue);
                             }
@@ -266,7 +243,15 @@ impl Controls {
         if let Some(id) = self.preset {
             let n = self.tier.side(self.mode);
             for s in presets::preset_em_sources(id, n) {
-                self.place(s.norm_x, s.norm_y, s.waveform, s.freq, s.phase_rad)?;
+                self.place(
+                    s.norm_x,
+                    s.norm_y,
+                    s.waveform,
+                    s.freq,
+                    s.phase_rad,
+                    s.amplitude,
+                    s.ramp_steps,
+                )?;
             }
         }
         Ok(true)
@@ -306,13 +291,16 @@ impl SimulationEngine {
             PresetData::Fluid(f) => {
                 let w = f.mask.view().w;
                 let h = f.mask.view().h;
-                let pressure = Grid2D::new(w, h, 0.).expect("validated preset dimensions");
+                let mut fluid = Fluid::new(w, h, false).expect("validated preset dimensions");
+                fluid.confinement = f.vorticity_strength;
+                fluid
+                    .set_obstacles(f.mask.view().values)
+                    .expect("preset obstacle dimensions match fields");
+                fluid
+                    .set_fields(f.u.view().values, f.v.view().values, f.dye.view().values)
+                    .expect("preset initial fields are finite and match dimensions");
                 let fields = Fields {
-                    state: State::Fluid {
-                        dye: f.dye,
-                        speed: f.speed,
-                        pressure,
-                    },
+                    state: State::Fluid(Box::new(fluid)),
                     mask: f.mask,
                 };
                 let drivers = PresetDrivers::Fluid(FluidPresetDrivers {
@@ -323,6 +311,7 @@ impl SimulationEngine {
                     projection_sweeps: f.projection_sweeps,
                     inflow: f.inflow,
                     lid_speed: f.lid_speed,
+                    lid_dye_refresh: f.lid_dye_refresh,
                 });
                 (fields, drivers)
             }
@@ -343,6 +332,8 @@ impl SimulationEngine {
                     dt: e.dt,
                     pml_cells: e.pml_cells,
                     line_source: e.line_source,
+                    pulse_sigma_steps: e.pulse_sigma_steps,
+                    pulse_n0_steps: e.pulse_n0_steps,
                     pulse_repeat_steps: e.pulse_repeat_steps,
                 });
                 (fields, drivers)
@@ -373,9 +364,9 @@ impl SimulationEngine {
     }
     pub fn field(&self, field: Field) -> Option<FieldView<'_>> {
         match (&self.fields.state, field) {
-            (State::Fluid { dye, .. }, Field::Dye) => Some(dye.view()),
-            (State::Fluid { speed, .. }, Field::Speed) => Some(speed.view()),
-            (State::Fluid { pressure, .. }, Field::Pressure) => Some(pressure.view()),
+            (State::Fluid(f), Field::Dye) => Some(f.field(Component::Dye)),
+            (State::Fluid(f), Field::Speed) => Some(f.field(Component::Speed)),
+            (State::Fluid(f), Field::Pressure) => Some(f.field(Component::Pressure)),
             (State::Em { ez, .. }, Field::Ez) => Some(ez.view()),
             (State::Em { h_mag, .. }, Field::HMag) => Some(h_mag.view()),
             (State::Em { eps_r, .. }, Field::EpsR) => Some(eps_r.view()),
@@ -414,8 +405,16 @@ impl SimulationEngine {
         }
         Ok(())
     }
-    /// Stub fixed step. Only the clock advances until solver integration.
+    /// Advance the active solver. Wave dynamics are still staged.
     pub fn step(&mut self) {
+        if let State::Fluid(f) = &mut self.fields.state {
+            if let PresetDrivers::Fluid(drivers) = &self.drivers {
+                f.drive(drivers, self.tick);
+                f.step_with_sweeps(drivers.projection_sweeps);
+            } else {
+                f.step();
+            }
+        }
         self.tick += 1;
     }
     pub fn probe(&self, norm_x: f32, norm_y: f32) -> Option<ProbeSample> {
@@ -449,5 +448,44 @@ impl SimulationEngine {
             ez: value(Field::Ez, 0.),
             h_mag: value(Field::HMag, 0.),
         })
+    }
+}
+
+#[cfg(test)]
+mod fluid_preset_tests {
+    use super::{Field, SimulationEngine};
+    use crate::command::{Mode, ResolutionTier, SimCommand, TickBatch};
+    use crate::presets::PresetId;
+
+    #[test]
+    fn jet_inlet_is_applied_on_each_engine_step() {
+        let mut engine = SimulationEngine::new(Mode::Fluid, ResolutionTier::Low);
+        engine
+            .apply_batch(&TickBatch {
+                tick: 0,
+                commands: vec![SimCommand::LoadPreset(PresetId::Jet)],
+            })
+            .unwrap();
+        engine.step();
+        let dye = engine.field(Field::Dye).expect("fluid dye");
+        let x = crate::grid::normalized_to_cell(0.04, dye.w).unwrap();
+        let y = crate::grid::normalized_to_cell(0.50, dye.h).unwrap();
+        assert_eq!(dye.values[y * dye.w + x], 1.0);
+    }
+
+    #[test]
+    fn lid_cavity_refresh_band_is_applied_on_each_engine_step() {
+        let mut engine = SimulationEngine::new(Mode::Fluid, ResolutionTier::Low);
+        engine
+            .apply_batch(&TickBatch {
+                tick: 0,
+                commands: vec![SimCommand::LoadPreset(PresetId::LidCavity)],
+            })
+            .unwrap();
+        engine.step();
+        let dye = engine.field(Field::Dye).expect("fluid dye");
+        let x = crate::grid::normalized_to_cell(0.20, dye.w).unwrap();
+        let y = crate::grid::normalized_to_cell(0.96, dye.h).unwrap();
+        assert!((dye.values[y * dye.w + x] - 0.8).abs() < 0.01);
     }
 }

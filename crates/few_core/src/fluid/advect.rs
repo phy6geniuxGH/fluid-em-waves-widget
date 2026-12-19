@@ -1,0 +1,216 @@
+use super::{rows, Domain, Fluid, DT};
+
+#[derive(Clone, Copy)]
+enum Location {
+    West,
+    South,
+    Center,
+}
+
+impl Domain {
+    #[inline]
+    fn sample(&self, a: &[f32], mut x: f32, mut y: f32, loc: Location) -> f32 {
+        if self.periodic {
+            x = x.rem_euclid(self.w as f32);
+            y = y.rem_euclid(self.h as f32);
+        } else {
+            x = x.clamp(
+                0.,
+                (self.w - 1 + usize::from(matches!(loc, Location::West))) as f32,
+            );
+            y = y.clamp(
+                0.,
+                (self.h - 1 + usize::from(matches!(loc, Location::South))) as f32,
+            );
+        }
+        let (i, j) = (x as usize, y as usize);
+        let (u, v) = (x - i as f32, y - j as f32);
+        let (i, j) = (
+            if i == self.w { 0 } else { i },
+            if j == self.h { 0 } else { j },
+        );
+        let r = if i + 1 == self.w { 0 } else { i + 1 };
+        let t = if j + 1 == self.h { 0 } else { j + 1 };
+        let (ll, lr, ul, ur) = (
+            j * self.w + i,
+            j * self.w + r,
+            t * self.w + i,
+            t * self.w + r,
+        );
+        if self.obstacles && matches!(loc, Location::Center) {
+            let (mut sum, mut weight) = (0., 0.);
+            for (k, w) in [
+                (ll, (1. - u) * (1. - v)),
+                (ul, (1. - u) * v),
+                (lr, u * (1. - v)),
+                (ur, u * v),
+            ] {
+                if self.solid[k] == 0 {
+                    sum += w * a[k];
+                    weight += w;
+                }
+            }
+            return if weight > 0. { sum / weight } else { 0. };
+        }
+        let low = a[ll] * (1. - u) + a[lr] * u;
+        let high = a[ul] * (1. - u) + a[ur] * u;
+        low * (1. - v) + high * v
+    }
+
+    // Visit face crossings in parametric order, including both axes at a corner.
+    fn trace(&self, x: f32, y: f32, dx: f32, dy: f32) -> (f32, f32) {
+        if self.obstacles {
+            let (mut i, mut j) = (x as i32, y as i32);
+            let next = |cell: i32, pos: f32, delta: f32| {
+                if delta == 0. {
+                    f32::INFINITY
+                } else {
+                    ((cell + i32::from(delta > 0.)) as f32 - pos) / delta
+                }
+            };
+            // Bound traversal even for extreme externally supplied velocities.
+            // Return the departure cell rather than jumping over unchecked solids.
+            for _ in 0..=2 * (self.w + self.h) {
+                let tx = next(i, x, dx);
+                let ty = next(j, y, dy);
+                let t = tx.min(ty);
+                if t >= 1. {
+                    return (x + dx, y + dy);
+                }
+                if tx <= ty {
+                    i += dx.signum() as i32;
+                }
+                if ty <= tx {
+                    j += dy.signum() as i32;
+                }
+                let index = |a: i32, n: usize| {
+                    if self.periodic {
+                        a.rem_euclid(n as i32) as usize
+                    } else {
+                        a.clamp(0, n as i32 - 1) as usize
+                    }
+                };
+                if self.solid[index(j, self.h) * self.w + index(i, self.w)] != 0 {
+                    return (x + dx * t, y + dy * t);
+                }
+            }
+            return (x, y);
+        }
+        (x + dx, y + dy)
+    }
+
+    fn advect(
+        &self,
+        u: &[f32],
+        v: &[f32],
+        field: &[f32],
+        out: &mut [f32],
+        loc: Location,
+        parallel: bool,
+    ) {
+        let (ox, oy) = match loc {
+            Location::West => (0., 0.5),
+            Location::South => (0.5, 0.),
+            Location::Center => (0.5, 0.5),
+        };
+        let velocity = |x, y| {
+            (
+                self.sample(u, x, y - 0.5, Location::West),
+                self.sample(v, x - 0.5, y, Location::South),
+            )
+        };
+        rows(out, self.w, parallel, |j, row| {
+            for (i, value) in row.iter_mut().enumerate() {
+                let (x, y) = (i as f32 + ox, j as f32 + oy);
+                let (a, b) = velocity(x, y);
+                let (mx, my) = self.trace(x, y, -0.5 * DT * a, -0.5 * DT * b);
+                let (a, b) = velocity(mx, my);
+                let (sx, sy) = self.trace(x, y, -DT * a, -DT * b);
+                *value = self.sample(field, sx - ox, sy - oy, loc);
+            }
+        });
+    }
+}
+impl Fluid {
+    pub fn advect_velocity(&mut self) {
+        self.transport_velocity();
+        self.speed_field();
+    }
+
+    pub(super) fn transport_velocity(&mut self) {
+        self.domain.advect(
+            &self.u,
+            &self.v,
+            &self.u,
+            &mut self.temp_u,
+            Location::West,
+            self.parallel,
+        );
+        self.domain.advect(
+            &self.u,
+            &self.v,
+            &self.v,
+            &mut self.temp_v,
+            Location::South,
+            self.parallel,
+        );
+        std::mem::swap(&mut self.u, &mut self.temp_u);
+        std::mem::swap(&mut self.v, &mut self.temp_v);
+        self.clamp();
+    }
+
+    pub fn advect_dye(&mut self) {
+        self.domain.advect(
+            &self.u,
+            &self.v,
+            &self.dye,
+            &mut self.temp_dye,
+            Location::Center,
+            self.parallel,
+        );
+        std::mem::swap(&mut self.dye, &mut self.temp_dye);
+        if self.domain.obstacles {
+            for (v, &m) in self.dye.iter_mut().zip(&self.domain.solid) {
+                if m != 0 {
+                    *v = 0.;
+                }
+            }
+        }
+    }
+
+    pub(super) fn confine(&mut self) {
+        if self.confinement == 0. {
+            return;
+        }
+        let d = &self.domain;
+        // Scratch dye holds vertex curl until dye advection.
+        let z = &mut self.temp_dye;
+        for (k, curl) in z.iter_mut().enumerate() {
+            let [l, _, b, _] = d.neighbors(k);
+            *curl = if !d.periodic && (k < d.w || k % d.w == 0) {
+                0.
+            } else {
+                self.v[k] - self.v[l] - self.u[k] + self.u[b]
+            };
+        }
+        for k in 0..z.len() {
+            let [l, r, b, t] = d.neighbors(k);
+            let dx = 0.5 * (z[r].abs() - z[l].abs());
+            let dy = 0.5 * (z[t].abs() - z[b].abs());
+            let norm = (dx * dx + dy * dy).sqrt();
+            let f = if norm > 1e-6 {
+                DT * self.confinement * z[k] / norm
+            } else {
+                0.
+            };
+            self.temp_u[k] = dy * f;
+            self.temp_v[k] = -dx * f;
+        }
+        for k in 0..z.len() {
+            let [_, r, _, t] = d.neighbors(k);
+            self.u[k] += 0.5 * (self.temp_u[k] + self.temp_u[t]);
+            self.v[k] += 0.5 * (self.temp_v[k] + self.temp_v[r]);
+        }
+        self.clamp();
+    }
+}
