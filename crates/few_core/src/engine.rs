@@ -146,6 +146,7 @@ struct Controls {
 }
 
 impl Controls {
+    #[allow(clippy::too_many_arguments)]
     fn place(
         &mut self,
         x: f32,
@@ -153,6 +154,8 @@ impl Controls {
         waveform: SourceWaveform,
         freq: f32,
         phase_rad: f32,
+        amplitude: f32,
+        ramp_steps: u32,
     ) -> Result<(), CommandError> {
         let id = self.next_id;
         self.next_id = id.checked_add(1).ok_or(CommandError::SourceIdExhausted)?;
@@ -163,6 +166,8 @@ impl Controls {
             waveform,
             freq,
             phase_rad,
+            amplitude,
+            ramp_steps,
         });
         Ok(())
     }
@@ -196,7 +201,7 @@ impl Controls {
                         waveform,
                         freq,
                         phase_rad,
-                    } => self.place(clip(x), clip(y), waveform, freq, phase_rad)?,
+                    } => self.place(clip(x), clip(y), waveform, freq, phase_rad, 1.0, 0)?,
                     RemoveEmSource { id } => self.sources.retain(|s| s.id != id),
                     EraseEm { x, y, radius_cells } => {
                         let (x, y, r) = disk(x, y, radius_cells, n);
@@ -216,6 +221,8 @@ impl Controls {
                                 SourceWaveform::Sine,
                                 PHASED_ARRAY_FREQ,
                                 0.,
+                                1.0,
+                                120,
                             )?;
                         }
                         for (k, s) in self.sources.iter_mut().enumerate() {
@@ -224,6 +231,8 @@ impl Controls {
                                 + (k as f32 - (count - 1) as f32 / 2.) * PHASED_ARRAY_SPACING_CELLS
                                     / n as f32;
                             s.phase_rad = k as f32 * phase_step_rad;
+                            s.amplitude = 1.0;
+                            s.ramp_steps = 120;
                             if !s.phase_rad.is_finite() {
                                 return Err(CommandError::InvalidValue);
                             }
@@ -266,7 +275,15 @@ impl Controls {
         if let Some(id) = self.preset {
             let n = self.tier.side(self.mode);
             for s in presets::preset_em_sources(id, n) {
-                self.place(s.norm_x, s.norm_y, s.waveform, s.freq, s.phase_rad)?;
+                self.place(
+                    s.norm_x,
+                    s.norm_y,
+                    s.waveform,
+                    s.freq,
+                    s.phase_rad,
+                    s.amplitude,
+                    s.ramp_steps,
+                )?;
             }
         }
         Ok(true)
@@ -323,6 +340,7 @@ impl SimulationEngine {
                     projection_sweeps: f.projection_sweeps,
                     inflow: f.inflow,
                     lid_speed: f.lid_speed,
+                    lid_dye_refresh: f.lid_dye_refresh,
                 });
                 (fields, drivers)
             }
@@ -343,6 +361,8 @@ impl SimulationEngine {
                     dt: e.dt,
                     pml_cells: e.pml_cells,
                     line_source: e.line_source,
+                    pulse_sigma_steps: e.pulse_sigma_steps,
+                    pulse_n0_steps: e.pulse_n0_steps,
                     pulse_repeat_steps: e.pulse_repeat_steps,
                 });
                 (fields, drivers)

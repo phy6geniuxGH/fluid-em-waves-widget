@@ -82,12 +82,26 @@ pub enum PresetError {
 /// Continuous inflow forcing descriptor for Fluid presets.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FluidInflow {
+    pub x_min_norm: f32,
     pub x_max_norm: f32,
     pub y_min_norm: f32,
     pub y_max_norm: f32,
     pub u_speed: f32,
+    pub v_amp: f32,
+    pub v_period: f32,
+    pub v_steps: Option<u32>,
     pub dye_value: f32,
     pub balanced_outlet: bool,
+    pub outlet_x_min_norm: Option<f32>,
+}
+
+/// Continuous horizontal dye-refresh strip for Fluid presets (`lid_cavity`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FluidDyeBand {
+    pub y_norm: f32,
+    pub x_min_norm: f32,
+    pub x_max_norm: f32,
+    pub dye_value: f32,
 }
 
 /// Rasterized Fluid preset data ready for `SimulationEngine` and solver initialization.
@@ -103,6 +117,7 @@ pub struct FluidPresetData {
     pub projection_sweeps: usize,
     pub inflow: Option<FluidInflow>,
     pub lid_speed: Option<f32>,
+    pub lid_dye_refresh: Option<FluidDyeBand>,
 }
 
 /// Point-source descriptor for EM presets.
@@ -115,6 +130,8 @@ pub struct EmSourceSpec {
     pub phase_rad: f32,
     pub amplitude: f32,
     pub ramp_steps: u32,
+    pub pulse_sigma_steps: Option<f32>,
+    pub pulse_n0_steps: Option<u32>,
 }
 
 /// Line-source descriptor in lower-left grid cells for EM presets.
@@ -139,6 +156,8 @@ pub struct EmPresetData {
     pub pml_cells: usize,
     pub sources: Vec<EmSourceSpec>,
     pub line_source: Option<EmLineSourceSpec>,
+    pub pulse_sigma_steps: Option<f32>,
+    pub pulse_n0_steps: Option<u32>,
     pub pulse_repeat_steps: Option<u32>,
 }
 
@@ -152,6 +171,7 @@ pub struct FluidPresetDrivers {
     pub projection_sweeps: usize,
     pub inflow: Option<FluidInflow>,
     pub lid_speed: Option<f32>,
+    pub lid_dye_refresh: Option<FluidDyeBand>,
 }
 
 /// Solver-ready driver descriptors preserved on `SimulationEngine` when an EM preset is loaded.
@@ -160,6 +180,8 @@ pub struct EmPresetDrivers {
     pub dt: f32,
     pub pml_cells: usize,
     pub line_source: Option<EmLineSourceSpec>,
+    pub pulse_sigma_steps: Option<f32>,
+    pub pulse_n0_steps: Option<u32>,
     pub pulse_repeat_steps: Option<u32>,
 }
 

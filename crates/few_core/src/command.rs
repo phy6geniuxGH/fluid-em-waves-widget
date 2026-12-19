@@ -42,6 +42,8 @@ pub struct EmSource {
     pub waveform: SourceWaveform,
     pub freq: f32,
     pub phase_rad: f32,
+    pub amplitude: f32,
+    pub ramp_steps: u32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

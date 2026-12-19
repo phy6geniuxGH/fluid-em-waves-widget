@@ -25,7 +25,7 @@ Common defaults unless overridden: initial pressure `p = 0`, zero viscosity, 100
 
 ### F1. Cylinder Wake (`von_karman`)
 - **Geometry:** Circular solid obstacle centered at `(0.25, 0.50)` with radius `r = 0.06` (cells: `7.7` Low, `15.4` Med, `23.0` High).
-- **Initial fields:** Uniform horizontal velocity `u = 1.6`, `v = 0.0` outside obstacle; `dye = 0.0`.
+- **Initial fields:** Uniform horizontal velocity `u = 1.6`, `v = 0.0` outside obstacle; `dye = 0.0` outside the inlet strip, with `dye = 1.0` pre-seeded along the inlet strip (`x <= 0.02`, `y in [0.43, 0.57]`) so the inlet is visible on frame 0.
 - **Sources and forcing:** Mass-balanced inlet/outlet: left-wall inflow (`x <= 0.02`) enforces `u = 1.6`, `v = 0.0` (with symmetry-breaking `v = 0.08 * sin(2 * pi * t / 4.0)` for the first 30 steps) and injects dye `dye = 1.0` along `y in [0.43, 0.57]`; right-wall outlet (`x >= 0.98`) enforces matching normal outflow `u = 1.6` (zero-gradient `dv/dx = 0`, total outflow flux equal to total inflow flux so global divergence sums to zero) and sets `dye = 0.0`.
 - **Parameters:** `dt = 0.10`, `vort = 0.25`.
 - **Tier arrival estimates (nominal advection `0.16` cells/step):** Dye reaches the cylinder (`0.25 * W`) in ~200 steps (Low), ~400 steps (Med), ~600 steps (High); alternating vortex street spans the right half by ~450 (Low), ~900 (Med), ~1,350 (High) steps (~3.8 s at Med with 4x speed, or use 300-step warm-up).
@@ -33,7 +33,7 @@ Common defaults unless overridden: initial pressure `p = 0`, zero viscosity, 100
 
 ### F2. Jet (`jet`)
 - **Geometry:** Solid nozzle collar on left wall: two horizontal barrier segments at `x in [0.0, 0.06]` for `y in [0.40, 0.44]` and `y in [0.56, 0.60]`, framing an open nozzle at `y in (0.44, 0.56)`.
-- **Initial fields:** Quiescent fluid (`u = 0`, `v = 0`, `dye = 0`).
+- **Initial fields:** Quiescent fluid (`u = 0`, `v = 0`, `dye = 0`) outside the nozzle emitter, with `u = 2.6` and `dye = 1.0` pre-seeded inside the emitter (`x in [0.01, 0.05]`, `y in [0.45, 0.55]`) so the jet is visible on frame 0.
 - **Sources and forcing:** Continuous nozzle emitter at `x in [0.01, 0.05]`, `y in [0.45, 0.55]` injecting `u = 2.6`, `v = 0.05 * sin(2 * pi * t / 3.0)`, and `dye = 1.0` every step (closed walls; compensating return flow circulates cleanly around the upper and lower halves).
 - **Parameters:** `dt = 0.10`, `vort = 0.28`.
 - **Tier arrival estimates (nominal head advection `~0.26` cells/step):** Mushroom-head vortex dipole crosses mid-canvas (`x = 0.50`) by ~220 (Low), ~450 (Med), ~670 (High) steps, with Kelvin-Helmholtz shear roll-up visible by ~250 steps at Med.
@@ -50,9 +50,9 @@ Common defaults unless overridden: initial pressure `p = 0`, zero viscosity, 100
 - **Shared physics test:** Exercises smooth incompressible advection and projection accuracy (complementing `PT-F01` and `PT-P01`).
 
 ### F4. Lid-Driven Cavity (`lid_cavity`)
-- **Geometry:** Enclosed square cavity with 2-cell solid walls on left (`x < 0.01`), right (`x > 0.99`), and bottom (`y < 0.01`), and a moving top lid at `y >= 0.98`.
-- **Initial fields:** Quiescent interior (`u = 0`, `v = 0`), with four thin horizontal dye tracers seeded at `y = 0.25, 0.50, 0.75, 0.92` (`dye = 0.9` in 2-cell bands) so circulation is immediately visible.
-- **Sources and forcing:** Top lid (`y >= 0.98`, `x in [0.02, 0.98]`) enforces `u = 2.2`, `v = 0.0` every step; subtle dye refresh (`dye = 0.8`) along `y = 0.96`, `x in [0.10, 0.30]` keeps streaks crisp.
+- **Geometry:** Enclosed square cavity with fixed 2-cell solid walls on left (`x < 2`), right (`x >= W - 2`), and bottom (`y < 2`) at every tier, and a moving top lid at `y >= 0.98` across the interior (`x in [2, W - 2)`).
+- **Initial fields:** Quiescent interior (`u = 0`, `v = 0`) with initial top-lid speed `u = 2.2` at `y >= 0.98`, plus four thin horizontal dye tracers seeded at `y = 0.25, 0.50, 0.75, 0.92` (`dye = 0.9` in 2-cell bands) so circulation is immediately visible.
+- **Sources and forcing:** Top lid (`y >= 0.98`, `x in [2, W - 2)`) enforces `u = 2.2`, `v = 0.0` every step; subtle dye refresh (`dye = 0.8`) along `y = 0.96`, `x in [0.10, 0.30]` keeps streaks crisp.
 - **Parameters:** `dt = 0.10`, `vort = 0.15`.
 - **Tier arrival estimates:** Upper tracer band sweeps the right wall by ~200 (Low), ~400 (Med), ~600 (High) steps; full primary clockwise vortex and lower corner eddies establish by ~500 (Low), ~1,000 (Med), ~1,500 (High) steps.
 - **Shared physics test:** Closed-box boundary projection and wall clamping (`PT-P02`, `PT-F03`).

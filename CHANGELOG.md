@@ -2,6 +2,10 @@
 
 Format: `vMAJOR.INTERMEDIATE.FEATURE.PATCH`.
 
+## v0.0.6.1 (2026-12-19)
+
+- Presets: missing driver fields (inflow ramp and outlet band, lid dye refresh, pulse width and delay, source amplitude and ramp); corner reflector corners match the spec.
+
 ## v0.0.6.0 (2026-12-19)
 
 - Presets: cylinder wake, jet, two vortices, lid-driven cavity, double slit, convex lens, waveguide bend, corner reflector, phased array; sources and drivers staged at load and reset.

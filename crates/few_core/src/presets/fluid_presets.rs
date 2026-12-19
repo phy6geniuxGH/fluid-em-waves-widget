@@ -2,7 +2,7 @@
 
 use crate::grid::{normalized_to_cell, Grid2D};
 
-use super::{FluidInflow, FluidPresetData, PresetError, PresetId};
+use super::{FluidDyeBand, FluidInflow, FluidPresetData, PresetError, PresetId};
 
 const FLUID_DT: f32 = 0.10;
 const FLUID_SWEEPS: usize = 100;
@@ -19,19 +19,25 @@ pub(crate) fn build_fluid_preset(
     let mut speed =
         Grid2D::new(width, height, 0.0f32).map_err(|_| PresetError::InvalidDimensions)?;
 
-    let (vorticity_strength, inflow, lid_speed) = match id {
+    let (vorticity_strength, inflow, lid_speed, lid_dye_refresh) = match id {
         PresetId::VonKarman => {
             build_von_karman(width, height, &mut mask, &mut u, &mut dye);
             (
                 0.25,
                 Some(FluidInflow {
+                    x_min_norm: 0.0,
                     x_max_norm: 0.02,
                     y_min_norm: 0.43,
                     y_max_norm: 0.57,
                     u_speed: 1.6,
+                    v_amp: 0.08,
+                    v_period: 4.0,
+                    v_steps: Some(30),
                     dye_value: 1.0,
                     balanced_outlet: true,
+                    outlet_x_min_norm: Some(0.98),
                 }),
+                None,
                 None,
             )
         }
@@ -40,23 +46,39 @@ pub(crate) fn build_fluid_preset(
             (
                 0.28,
                 Some(FluidInflow {
+                    x_min_norm: 0.01,
                     x_max_norm: 0.05,
                     y_min_norm: 0.45,
                     y_max_norm: 0.55,
                     u_speed: 2.6,
+                    v_amp: 0.05,
+                    v_period: 3.0,
+                    v_steps: None,
                     dye_value: 1.0,
                     balanced_outlet: false,
+                    outlet_x_min_norm: None,
                 }),
+                None,
                 None,
             )
         }
         PresetId::TwoVortices => {
             build_two_vortices(width, height, &mut u, &mut v, &mut dye);
-            (0.18, None, None)
+            (0.18, None, None, None)
         }
         PresetId::LidCavity => {
             build_lid_cavity(width, height, &mut mask, &mut u, &mut dye);
-            (0.15, None, Some(2.2))
+            (
+                0.15,
+                None,
+                Some(2.2),
+                Some(FluidDyeBand {
+                    y_norm: 0.96,
+                    x_min_norm: 0.10,
+                    x_max_norm: 0.30,
+                    dye_value: 0.8,
+                }),
+            )
         }
         _ => return Err(PresetError::WrongMode),
     };
@@ -80,6 +102,7 @@ pub(crate) fn build_fluid_preset(
         projection_sweeps: FLUID_SWEEPS,
         inflow,
         lid_speed,
+        lid_dye_refresh,
     })
 }
 
