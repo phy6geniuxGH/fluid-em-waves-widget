@@ -662,7 +662,7 @@ dependencies = [
 
 [[package]]
 name = "few_app"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "directories",
  "eframe",
@@ -673,14 +673,14 @@ dependencies = [
 
 [[package]]
 name = "few_core"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "rayon",
 ]
 
 [[package]]
 name = "few_py"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
  "few_core",
  "numpy",
