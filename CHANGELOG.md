@@ -2,6 +2,10 @@
 
 Format: `vMAJOR.INTERMEDIATE.FEATURE.PATCH`.
 
+## v0.0.7.0 (2026-12-19)
+
+- Added staggered fluid flow, dye transport, solid obstacles and Python access to simulation stages. Fluid presets now apply inlet, outlet, lid and dye-refresh drivers on every simulation step.
+
 ## v0.0.6.1 (2026-12-19)
 
 - Presets: missing driver fields (inflow ramp and outlet band, lid dye refresh, pulse width and delay, source amplitude and ramp); corner reflector corners match the spec.

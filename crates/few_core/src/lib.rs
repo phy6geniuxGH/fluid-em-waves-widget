@@ -7,6 +7,7 @@ pub mod colormap;
 mod colormap_luts;
 pub mod command;
 mod engine;
+pub mod fluid;
 pub mod grid;
 pub mod pattern;
 pub mod presets;
@@ -16,7 +17,7 @@ pub use grid::FieldView;
 
 /// Four-part app version (`vMAJOR.INTERMEDIATE.FEATURE.PATCH`). Keep in sync with the
 /// workspace `Cargo.toml` version (`0.X.Y` for `0.0.X.Y`).
-pub const APP_VERSION: &str = "0.0.6.1";
+pub const APP_VERSION: &str = "0.0.7.0";
 
 #[cfg(test)]
 mod tests {

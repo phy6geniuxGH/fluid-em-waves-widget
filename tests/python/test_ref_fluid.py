@@ -22,6 +22,7 @@ def test_pt_f01_periodic_projection() -> None:
     assert after <= 1e-3
 
 
+@pytest.mark.slow
 def test_pt_f02_max_brush() -> None:
     sim = ref.Fluid(32, 32, strength=0.2)
     state = 42
@@ -55,6 +56,7 @@ def test_pt_f03_impermeable_wall() -> None:
     assert sim.dye[:, :32].max() > 0.9
 
 
+@pytest.mark.slow
 def test_pt_f04_cylinder_projection() -> None:
     y, x = np.indices((256, 256))
     solid = (x - 64) ** 2 + (y - 128) ** 2 <= 16**2

@@ -12,7 +12,7 @@ Field = NDArray[np.float64]
 Mask = NDArray[np.bool_]
 SWEEPS = 100
 MAX_RADIUS = 32
-MAX_SPEED = 4.0  # Assumed brush limit until the interactive brush lands.
+MAX_SPEED = 4.0  # Cells per unit time, shared with the Rust brush.
 MAX_DYE = 1.0
 
 
