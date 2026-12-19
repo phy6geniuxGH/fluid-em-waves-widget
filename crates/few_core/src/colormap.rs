@@ -133,6 +133,8 @@ impl Colormap {
 pub enum FieldScale {
     /// Maps `[-max_abs, +max_abs]` symmetrically onto `[0.0, 1.0]` with `0.0 -> 0.5`.
     Symmetric { max_abs: f32 },
+    /// Maps signed values with square-root compression, preserving zero at `0.5`.
+    SignedSqrt { max_abs: f32 },
     /// Maps `[min, max]` linearly onto `[0.0, 1.0]`.
     MinMax { min: f32, max: f32 },
 }
@@ -146,6 +148,13 @@ impl FieldScale {
                     return 0.5;
                 }
                 (0.5 + 0.5 * (value / max_abs)).clamp(0.0, 1.0)
+            }
+            FieldScale::SignedSqrt { max_abs } => {
+                if !value.is_finite() || !max_abs.is_finite() || max_abs <= 0.0 {
+                    return 0.5;
+                }
+                let normalized = (value / max_abs).clamp(-1.0, 1.0);
+                (0.5 + 0.5 * normalized.signum() * normalized.abs().sqrt()).clamp(0.0, 1.0)
             }
             FieldScale::MinMax { min, max } => {
                 let span = max - min;
@@ -478,6 +487,20 @@ mod tests {
             assert!(!map.is_diverging());
             assert_eq!(map.sample_rgb(f32::NAN), map.lut()[0]);
         }
+    }
+
+    #[test]
+    fn signed_sqrt_scale_compresses_signed_fields_around_zero() {
+        let scale = FieldScale::SignedSqrt { max_abs: 1.0 };
+        assert_eq!(scale.normalize(-1.0), 0.0);
+        assert_eq!(scale.normalize(-0.25), 0.25);
+        assert_eq!(scale.normalize(0.0), 0.5);
+        assert_eq!(scale.normalize(0.25), 0.75);
+        assert_eq!(scale.normalize(1.0), 1.0);
+        assert_eq!(scale.normalize(-4.0), 0.0);
+        assert_eq!(scale.normalize(4.0), 1.0);
+        assert_eq!(FieldScale::SignedSqrt { max_abs: 0.0 }.normalize(0.5), 0.5);
+        assert_eq!(scale.normalize(f32::NAN), 0.5);
     }
 
     #[test]

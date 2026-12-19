@@ -8,7 +8,8 @@ use crate::fluid::{Component, Fluid};
 use crate::grid::{normalized_to_cell, FieldView, Grid2D, GridError};
 use crate::presets::{
     self, EmPresetDrivers, FluidPresetDrivers, PresetData, PresetDrivers, PresetId,
-    PHASED_ARRAY_FREQ, PHASED_ARRAY_SPACING_CELLS, PHASED_ARRAY_X, PHASED_ARRAY_Y,
+    PHASED_ARRAY_FREQ, PHASED_ARRAY_RAMP_STEPS, PHASED_ARRAY_SPACING_CELLS, PHASED_ARRAY_X,
+    PHASED_ARRAY_Y,
 };
 
 const RIM: usize = 24;
@@ -226,7 +227,7 @@ impl Controls {
                                 PHASED_ARRAY_FREQ,
                                 0.,
                                 1.0,
-                                120,
+                                PHASED_ARRAY_RAMP_STEPS,
                             )?;
                         }
                         for (k, s) in self.sources.iter_mut().enumerate() {
@@ -236,7 +237,7 @@ impl Controls {
                                     / n as f32;
                             s.phase_rad = k as f32 * phase_step_rad;
                             s.amplitude = 1.0;
-                            s.ramp_steps = 120;
+                            s.ramp_steps = PHASED_ARRAY_RAMP_STEPS;
                             if !s.phase_rad.is_finite() {
                                 return Err(CommandError::InvalidValue);
                             }

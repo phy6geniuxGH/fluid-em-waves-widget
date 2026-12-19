@@ -50,7 +50,7 @@ PRESETS: tuple[PresetCapture, ...] = (
     PresetCapture("convex_lens", "em", 600),
     PresetCapture("waveguide_bend", "em", 860),
     PresetCapture("corner_reflector", "em", 440),
-    PresetCapture("phased_array", "em", 660),
+    PresetCapture("phased_array", "em", 900),
 )
 
 VARIANTS: tuple[Variant, ...] = (

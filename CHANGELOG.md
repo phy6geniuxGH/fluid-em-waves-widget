@@ -2,6 +2,14 @@
 
 Format: `vMAJOR.INTERMEDIATE.FEATURE.PATCH`.
 
+## v0.0.11.0 (2026-12-20)
+
+- Improved electromagnetic wave visualization with signed square-root scaling for electric-field display; the solver fields are unchanged.
+
+## v0.0.10.0 (2026-12-20)
+
+- Tuned lid-driven cavity circulation and dye visibility, narrowed the double-slit source to its aperture span, and corrected phased-array spacing and phase for a visible 20-degree steered beam.
+
 ## v0.0.9.0 (2026-12-20)
 
 - Desktop widget: frameless window with drag, resize, compact and expanded sizes, opacity, pin on top, edge snap and peek; tray menu; settings saved in the user config folder.

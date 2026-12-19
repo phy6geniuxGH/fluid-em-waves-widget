@@ -26,6 +26,8 @@ def _load_capture_module():
 def test_capture_lists_all_nine_presets_in_both_variants(capsys: pytest.CaptureFixture[str]):
     capture = _load_capture_module()
     assert len(capture.PRESETS) == 9
+    assert capture.PRESETS[-1].preset_id == "phased_array"
+    assert capture.PRESETS[-1].default_frames == 900
     fluid = [p.preset_id for p in capture.PRESETS if p.mode == "fluid"]
     em = [p.preset_id for p in capture.PRESETS if p.mode == "em"]
     assert fluid == ["von_karman", "jet", "two_vortices", "lid_cavity"]

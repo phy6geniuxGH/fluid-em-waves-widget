@@ -137,7 +137,7 @@ fn engine_staging_smoke_loads_all_presets_across_tiers() {
                     assert_eq!(engine.em_sources().len(), 1);
                 }
                 (PresetId::PhasedArray, PresetDrivers::Em(_)) => {
-                    assert_eq!(engine.em_sources().len(), 3);
+                    assert_eq!(engine.em_sources().len(), 4);
                 }
                 other => panic!("unexpected preset/driver pair: {other:?}"),
             }
@@ -275,7 +275,8 @@ fn fluid_driver_fields_match_presets_spec() {
     let PresetDrivers::Fluid(d) = lid.preset_drivers() else {
         panic!("expected fluid drivers");
     };
-    assert_eq!(d.lid_speed, Some(2.2));
+    assert_eq!(d.lid_speed, Some(4.0));
+    assert_eq!(d.vorticity_strength, 0.25);
     assert_eq!(
         d.lid_dye_refresh,
         Some(FluidDyeBand {
@@ -284,6 +285,159 @@ fn fluid_driver_fields_match_presets_spec() {
             x_max_norm: 0.30,
             dye_value: 0.8,
         })
+    );
+    let PresetData::Fluid(initial) =
+        build_preset(PresetId::LidCavity, 256, 256).expect("tuned lid cavity builds")
+    else {
+        panic!("expected fluid preset");
+    };
+    assert!(initial.u.view().values.contains(&4.0));
+    assert_eq!(
+        initial
+            .dye
+            .view()
+            .values
+            .iter()
+            .filter(|&&dye| dye == 1.0)
+            .count(),
+        16 * (256 - 4),
+        "four 4-cell tracer bands fill the cavity interior"
+    );
+}
+
+#[test]
+fn double_slit_preset_limits_source_band_and_keeps_pt_e05_geometry() {
+    let n = ResolutionTier::Medium.side(Mode::Em);
+    let PresetData::Em(e) = build_preset(PresetId::DoubleSlit, n, n).expect("double slit builds")
+    else {
+        panic!("expected EM preset");
+    };
+    let line = e.line_source.expect("line source present");
+    assert_eq!((line.x0, line.x1, line.y0, line.y1), (153, 358, 48, 48));
+
+    let fixture = build_pt_e05_double_slit().expect("PT-E05 fixture builds");
+    let line = fixture.line_source.expect("PT-E05 line source present");
+    assert_eq!((line.x0, line.x1, line.y0), (24, 743, 48));
+    let mask = fixture.mask.view();
+    for x in 0..mask.w {
+        let slit = (334..339).contains(&x) || (430..435).contains(&x);
+        assert_eq!(
+            mask.values[80 * mask.w + x] == 0,
+            slit,
+            "barrier cell x={x}"
+        );
+    }
+}
+
+#[test]
+fn tuned_lid_cavity_stays_finite_for_one_thousand_steps() {
+    let mut engine = SimulationEngine::new(Mode::Fluid, ResolutionTier::Medium);
+    engine
+        .apply_batch(&TickBatch {
+            tick: 0,
+            commands: vec![SimCommand::LoadPreset(PresetId::LidCavity)],
+        })
+        .expect("lid cavity loads");
+    for _ in 0..1_000 {
+        engine.step();
+    }
+    for field in [Field::Dye, Field::Speed] {
+        assert!(
+            engine
+                .field(field)
+                .expect("field exists")
+                .values
+                .iter()
+                .all(|value| value.is_finite()),
+            "nonfinite {field:?} value after 1,000 steps"
+        );
+    }
+}
+
+#[test]
+fn phased_array_preset_spacing_and_phase_steer_twenty_degrees() {
+    use few_core::presets::{
+        build_phased_array_sources, PHASED_ARRAY_FREQ, PHASED_ARRAY_PHASE_STEP,
+        PHASED_ARRAY_SPACING_CELLS,
+    };
+    use std::f32::consts::PI;
+
+    let height = 512;
+    let sources = build_phased_array_sources(height, 4, PHASED_ARRAY_PHASE_STEP);
+    assert_eq!(sources.len(), 4);
+    assert!(sources.windows(2).all(|pair| {
+        ((pair[1].norm_y - pair[0].norm_y) * height as f32 - PHASED_ARRAY_SPACING_CELLS).abs()
+            < 1e-4
+    }));
+    assert!(sources
+        .iter()
+        .all(|source| (source.freq - PHASED_ARRAY_FREQ).abs() < 1e-7));
+    assert!(sources.iter().all(|source| source.ramp_steps == 240));
+    assert!((sources[1].phase_rad - sources[0].phase_rad - PHASED_ARRAY_PHASE_STEP).abs() < 1e-6);
+    assert!((sources[2].phase_rad - sources[1].phase_rad - PHASED_ARRAY_PHASE_STEP).abs() < 1e-6);
+
+    let wavelength_cells = 1.0 / PHASED_ARRAY_FREQ;
+    // The solver's outgoing-wave phase convention gives a negative phase progression for an
+    // upward-steered beam in the lower-left-origin grid.
+    let sine_angle =
+        -PHASED_ARRAY_PHASE_STEP * wavelength_cells / (2.0 * PI * PHASED_ARRAY_SPACING_CELLS);
+    let steer_degrees = sine_angle.asin().to_degrees();
+    assert!(
+        (steer_degrees - 20.0).abs() < 0.02,
+        "steering angle {steer_degrees}"
+    );
+}
+
+#[test]
+fn phased_array_finite_difference_field_has_upward_twenty_degree_lobe() {
+    let (width, height) = (512usize, 512usize);
+    let mut engine = SimulationEngine::new(Mode::Em, ResolutionTier::Medium);
+    engine
+        .apply_batch(&TickBatch {
+            tick: 0,
+            commands: vec![SimCommand::LoadPreset(PresetId::PhasedArray)],
+        })
+        .expect("phased array loads");
+
+    let mut energy = [0.0f64; 61];
+    let mut samples = [0u32; 61];
+    for step in 0..900 {
+        engine.step();
+        if step < 820 {
+            continue;
+        }
+        let ez = engine.field(Field::Ez).expect("Ez field").values;
+        for y in 0..height {
+            for x in 0..width {
+                let dx = x as f32 + 0.5 - 0.28 * width as f32;
+                let dy = y as f32 + 0.5 - 0.50 * height as f32;
+                let radius = dx.hypot(dy);
+                if dx <= 0.0 || !(100.0..=170.0).contains(&radius) {
+                    continue;
+                }
+                let angle = dy.atan2(dx).to_degrees();
+                if !(-60.0..=60.0).contains(&angle) {
+                    continue;
+                }
+                let bin = ((angle + 60.0) / 2.0).floor() as usize;
+                let value = f64::from(ez[y * width + x]);
+                energy[bin] += value * value;
+                samples[bin] += 1;
+            }
+        }
+    }
+
+    let peak_bin = (0..energy.len())
+        .filter(|&bin| samples[bin] > 0)
+        .max_by(|&left, &right| {
+            (energy[left] / f64::from(samples[left]))
+                .total_cmp(&(energy[right] / f64::from(samples[right])))
+        })
+        .expect("sampled upward lobe");
+    let measured_angle = -60.0 + (peak_bin as f32 + 0.5) * 2.0;
+    assert!(
+        (measured_angle - 20.0).abs() <= 5.0,
+        "measured lobe at {measured_angle} degrees"
     );
 }
 
@@ -330,10 +484,10 @@ fn em_source_amplitude_ramp_and_pulse_drivers_preserved_on_engine() {
         commands: vec![SimCommand::LoadPreset(PresetId::PhasedArray)],
     })
     .unwrap();
-    assert_eq!(pa.em_sources().len(), 3);
+    assert_eq!(pa.em_sources().len(), 4);
     for s in pa.em_sources() {
         assert_eq!(s.amplitude, 1.0);
-        assert_eq!(s.ramp_steps, 120);
+        assert_eq!(s.ramp_steps, 240);
     }
 
     let mut custom = SimulationEngine::new(Mode::Em, ResolutionTier::Low);

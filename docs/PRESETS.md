@@ -51,10 +51,10 @@ Common defaults unless overridden: initial pressure `p = 0`, zero viscosity, 100
 
 ### F4. Lid-Driven Cavity (`lid_cavity`)
 - **Geometry:** Enclosed square cavity with fixed 2-cell solid walls on left (`x < 2`), right (`x >= W - 2`), and bottom (`y < 2`) at every tier, and a moving top lid at `y >= 0.98` across the interior (`x in [2, W - 2)`).
-- **Initial fields:** Quiescent interior (`u = 0`, `v = 0`) with initial top-lid speed `u = 2.2` at `y >= 0.98`, plus four thin horizontal dye tracers seeded at `y = 0.25, 0.50, 0.75, 0.92` (`dye = 0.9` in 2-cell bands) so circulation is immediately visible.
-- **Sources and forcing:** Top lid (`y >= 0.98`, `x in [2, W - 2)`) enforces `u = 2.2`, `v = 0.0` every step; subtle dye refresh (`dye = 0.8`) along `y = 0.96`, `x in [0.10, 0.30]` keeps streaks crisp.
-- **Parameters:** `dt = 0.10`, `vort = 0.15`.
-- **Tier arrival estimates:** Upper tracer band sweeps the right wall by ~200 (Low), ~400 (Med), ~600 (High) steps; full primary clockwise vortex and lower corner eddies establish by ~500 (Low), ~1,000 (Med), ~1,500 (High) steps.
+- **Initial fields:** Quiescent interior (`u = 0`, `v = 0`) with initial top-lid speed `u = 4.0` at `y >= 0.98`, plus four horizontal dye tracers seeded at `y = 0.25, 0.50, 0.75, 0.92` (`dye = 1.0` in 4-cell bands) so circulation is immediately visible.
+- **Sources and forcing:** Top lid (`y >= 0.98`, `x in [2, W - 2)`) enforces `u = 4.0`, `v = 0.0` every step; subtle dye refresh (`dye = 0.8`) along `y = 0.96`, `x in [0.10, 0.30]` keeps streaks crisp.
+- **Parameters:** `dt = 0.10`, `vort = 0.25`.
+- **Measured arrival:** On the Medium 256 x 256 release build (`target/release/fluid_em_waves_widget.exe`, v0.0.10.0), the upper tracer sweeps the right wall and the primary clockwise vortex with lower corner eddies is visible by 3,600 steps. Low and High tier arrival counts are unmeasured.
 - **Shared physics test:** Closed-box boundary projection and wall clamping (`PT-P02`, `PT-F03`).
 
 ## 3. Electromagnetic (EM) Waves Presets (Mode B)
@@ -67,7 +67,7 @@ Common defaults unless overridden: initial fields `Ez = 0`, `Hx = 0`, `Hy = 0`; 
   - Slit separation `d = 0.125 * W`; slit opening width `w_slit = max(3, round(5 * W / 768))` cells (`3` Low, `3` Med from `3.33 -> 3`, `5` High).
   - The `PT-E05` physics test instantiates its own independent `768 x 512` fixture (`y_bar = 80`, `x = 336, 432`, `w_slit = 5`, `y_src = 48`) via the same checked builder.
 - **Initial fields:** Vacuum (`eps_r = 1.0`, `mu_r = 1.0`) everywhere outside PEC barrier.
-- **Sources:** Horizontal line source at `y = 0.09375` (`48 / 512`, mapping via `min(floor(norm * H), H - 1)` to row `24` on Low `256`, `48` on Med `512`, `72` on High `768`, strictly outside the 24-cell PML), spanning interior `x in [pml, W - pml)`. Continuous sine wave, period `T = 24` steps (vacuum wavelength `lambda = 12` cells), linear amplitude ramp over 8 periods (`192` steps), peak amplitude `1.0`, phase `0.0`.
+- **Sources:** Horizontal line source at `y = 0.09375` (`48 / 512`, mapping via `min(floor(norm * H), H - 1)` to row `24` on Low `256`, `48` on Med `512`, `72` on High `768`, strictly outside the 24-cell PML), spanning `x in [0.30, 0.70]` so it feeds both slits without bright source pixels at the outer edges. Continuous sine wave, period `T = 24` steps (vacuum wavelength `lambda = 12` cells), linear amplitude ramp over 8 periods (`192` steps), peak amplitude `1.0`, phase `0.0`. The independent PT-E05 fixture retains its full interior-width line source and exact `768 x 512` geometry.
 - **Parameters:** `dt = 0.50`, `eps_r = 1.0`, `S = 0.50` (valid).
 - **Tier arrival estimates (vacuum `0.5` cells/step):** Wavefront reaches mid-domain (`y = 0.50`) in ~210 (Low), ~420 (Med), ~630 (High) steps; crisp hyperbolic fringes reach `y = 0.90` by ~420 (Low), ~830 (Med), ~1,250 (High) steps (~3.5 s at Med with 4x speed).
 - **Shared physics test:** Shares proportions and builder with `PT-E05` (double-slit fringe spacing within 5% of `lambda * L / d`).
@@ -104,11 +104,12 @@ Common defaults unless overridden: initial fields `Ez = 0`, `Hx = 0`, `Hy = 0`; 
 ### E5. Phased Array (`phased_array`)
 - **Geometry:** Open vacuum interior (no internal PEC or dielectric structures; 24-cell PML on all four edges).
 - **Initial fields:** Vacuum (`eps_r = 1.0`, `mu_r = 1.0`).
-- **Sources:** 3 point sources (stable IDs `0, 1, 2`; configurable `2..=4` via `SetPhasedArray`) arranged vertically along `x = 0.28`, spaced at half-wavelength `d_src = lambda / 2 = 10` cells (`dy_norm = 10.0 / H`):
-  - Source 0: `(0.28, 0.50 - dy_norm)`, phase `phi_0 = 0.0` rad.
-  - Source 1: `(0.28, 0.50)`, phase `phi_1 = +pi / 3` rad (`+60 deg`).
-  - Source 2: `(0.28, 0.50 + dy_norm)`, phase `phi_2 = +2 * pi / 3` rad (`+120 deg`).
-  - All sources use continuous sine wave, period `T = 40` steps (`lambda = 20` cells), linear ramp over 3 periods (`120` steps), amplitude `1.0`.
-- **Parameters:** `dt = 0.50`, `eps_r = 1.0`, `S = 0.50` (valid). With `d_src = lambda / 2` and inter-element phase step `delta_phi = pi / 3`, the steered main lobe points at `theta = arcsin(delta_phi / pi) = 19.5 deg` above horizontal.
-- **Tier arrival estimates (beam crosses `0.65 * W` to right PML):** Steered main lobe and nulls establish across the right half by ~330 (Low), ~660 (Med), ~990 (High) steps (~2.8 s at Med with 4x speed).
+- **Sources:** 4 point sources (stable IDs `0, 1, 2, 3`; configurable `2..=4` via `SetPhasedArray`) arranged vertically along `x = 0.28`, spaced at half-wavelength `d_src = lambda / 2 = 20` cells (`dy_norm = 20.0 / H`):
+  - Source 0: `(0.28, 0.50 - 1.5 * dy_norm)`, phase `phi_0 = 0.0` rad.
+  - Source 1: `(0.28, 0.50 - 0.5 * dy_norm)`, phase `phi_1 = -1.0745` rad (`-61.6 deg`).
+  - Source 2: `(0.28, 0.50 + 0.5 * dy_norm)`, phase `phi_2 = -2.1490` rad (`-123.1 deg`).
+  - Source 3: `(0.28, 0.50 + 1.5 * dy_norm)`, phase `phi_3 = -3.2235` rad (`-184.7 deg`).
+  - All sources use continuous sine wave, period `T = 80` steps (`lambda = 40` cells), linear ramp over 3 periods (`240` steps), amplitude `1.0`.
+- **Parameters:** `dt = 0.50`, `eps_r = 1.0`, `S = 0.50` (valid). For the solver's outgoing-wave convention, `d_src = lambda / 2` and phase step `delta_phi = -pi * sin(20 deg)` steer the main lobe at `theta = arcsin(-delta_phi / pi) = 20 deg` above horizontal.
+- **Tier arrival estimates (beam crosses `0.65 * W` to right PML):** Steered main lobe and nulls establish across the right half by ~500 (Low), ~700 (Med), ~900 (High) steps (~2.9 s at Med with 4x speed).
 - **Shared physics test:** Multi-source superposition and PML absorption across oblique angles (`PT-E02`, `PT-E03`).

@@ -135,7 +135,8 @@ fn phase_count_and_stale_source_ids() {
         (a.waveform, a.phase_rad),
         (SourceWaveform::GaussianPulse, 1.)
     );
-    assert_eq!(e.probe(0.09375, 0.09375).unwrap().source_freq, Some(0.1));
+    assert_eq!(e.probe(0.09375, 0.09375).unwrap().source_freq, Some(0.05));
+    assert_eq!(b.ramp_steps, 240);
 }
 
 #[test]

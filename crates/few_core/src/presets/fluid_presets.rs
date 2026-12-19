@@ -69,9 +69,9 @@ pub(crate) fn build_fluid_preset(
         PresetId::LidCavity => {
             build_lid_cavity(width, height, &mut mask, &mut u, &mut dye);
             (
-                0.15,
+                0.25,
                 None,
-                Some(2.2),
+                Some(4.0),
                 Some(FluidDyeBand {
                     y_norm: 0.96,
                     x_min_norm: 0.10,
@@ -242,17 +242,17 @@ fn build_lid_cavity(
             if x < wall || x + wall >= w || y < wall {
                 m[k] = 1;
             } else if y >= lid_y {
-                u_s[k] = 2.2;
+                u_s[k] = 4.0;
             }
         }
     }
     for norm_y in tracer_ys {
         if let Some(y0) = normalized_to_cell(norm_y, h) {
-            for y in y0..(y0 + 2).min(lid_y) {
+            for y in y0..(y0 + 4).min(lid_y) {
                 for x in wall..(w - wall) {
                     let k = y * w + x;
                     if m[k] == 0 {
-                        d[k] = 0.9;
+                        d[k] = 1.0;
                     }
                 }
             }

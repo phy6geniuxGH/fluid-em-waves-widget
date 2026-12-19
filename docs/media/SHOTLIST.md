@@ -16,7 +16,7 @@ Command: `uv run python scripts/capture.py` (all presets, both variants). Varian
 | `convex_lens.png` | `convex_lens` | EM | Med (512 x 512) | 600 | Berlin | Curved wavefronts converging through tinted dielectric lens to focal spot |
 | `waveguide_bend.png` | `waveguide_bend` | EM | Med (512 x 512) | 860 | Berlin | Guided wave turning cleanly around 45-degree mitered metallic corner |
 | `corner_reflector.png` | `corner_reflector` | EM | Med (512 x 512) | 440 | Berlin | Modulated circular pulse striking orthogonal PEC mirrors for retro-reflection |
-| `phased_array.png` | `phased_array` | EM | Med (512 x 512) | 660 | Berlin | Narrow directional beam steered ~20 degrees upward from 3 coherent sources |
+| `phased_array.png` | `phased_array` | EM | Med (512 x 512) | 900 | Berlin | Directional beam steered ~20 degrees upward from 4 separated coherent sources |
 
 *PEC: Perfect Electric Conductor.*
 
@@ -24,7 +24,9 @@ Command: `uv run python scripts/capture.py` (all presets, both variants). Varian
 
 Target: 360 x 360 pixels (Compact window), 20 Frames Per Second (FPS) playback, 3 to 4 s loop (60 to 80 frames captured at 4x speed), < 2 MB each.
 
+Reproduce both clips with `uv run python scripts/capture_gifs.py`. The script captures the listed deterministic step strides, then uses the FFmpeg executable on `PATH` to encode the GIFs. No Python package is added.
+
 | File | Preset ID | Mode | Tier (Grid) | Capture Window | Colormap | Action Demonstrated |
 |---|---|---|---|---|---|---|
-| `fluid_demo.gif` | `von_karman` | Fluid | Med (256 x 256) | Steps 350 to 670 (step stride 4) | Viridis | Steady vortex shedding plus one interactive brush stroke |
-| `em_demo.gif` | `double_slit` | EM | Med (512 x 512) | Steps 550 to 870 (step stride 4) | Berlin | Travelling plane wave diffracting into moving interference fringes |
+| `fluid_demo.gif` | `von_karman` | Fluid | Med (256 x 256) | Steps 350 to 666 (step stride 4) | Viridis | Steady vortex shedding behind the cylinder |
+| `em_demo.gif` | `double_slit` | EM | Med (512 x 512) | Steps 550 to 865 (step stride 5) | Berlin | Travelling plane wave diffracting into moving interference fringes |

@@ -61,7 +61,7 @@ Status: Done, Active, Ready (can start after "go"), Blocked (waiting on a depend
 | c0008-readme | README with GIFs, usage, controls table | c | c0007 | a | none | GIFs for both modes |
 | a0008-mvp | Final Codex review of develop, local tag v0.1.0.0, ask Francis to ship the milestone | a | everything | b | v0.1.0.0 | No open high-severity findings; every target reported as measured |
 
-## Gemini queue (hold until Francis says proceed, not before 2026-12-23)
+## Codex queue (reassigned from Gemini by Francis, 2026-12-20)
 
 Found while capturing `docs/media` on the release build (one step per frame, Medium tier). Shots live in a0007 `docs/media/`; the c0007 worktree shots (77576af) are superseded.
 

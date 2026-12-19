@@ -8,8 +8,8 @@ use crate::grid::Grid2D;
 
 pub use em_presets::{
     build_phased_array_sources, build_pt_e05_double_slit, preset_em_sources, EM_DT, EM_PML_CELLS,
-    PHASED_ARRAY_FREQ, PHASED_ARRAY_PHASE_STEP, PHASED_ARRAY_SPACING_CELLS, PHASED_ARRAY_X,
-    PHASED_ARRAY_Y,
+    PHASED_ARRAY_FREQ, PHASED_ARRAY_PHASE_STEP, PHASED_ARRAY_RAMP_STEPS,
+    PHASED_ARRAY_SPACING_CELLS, PHASED_ARRAY_X, PHASED_ARRAY_Y,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

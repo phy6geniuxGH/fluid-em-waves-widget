@@ -174,7 +174,7 @@ impl SimDriver {
                 // Slowly decaying peak keeps waves visible without flicker between frames.
                 let peak = view.values.iter().fold(0.0f32, |m, v| m.max(v.abs()));
                 self.em_scale = (self.em_scale * 0.98).max(peak).max(1e-3);
-                FieldScale::Symmetric {
+                FieldScale::SignedSqrt {
                     max_abs: self.em_scale,
                 }
             }

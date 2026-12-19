@@ -1,7 +1,5 @@
 //! Data-driven builders for the five Electromagnetic (EM) presets (`docs/PRESETS.md` section 3).
 
-use std::f32::consts::PI;
-
 use crate::command::SourceWaveform;
 use crate::grid::{normalized_to_cell, Grid2D};
 
@@ -11,12 +9,13 @@ pub const EM_PML_CELLS: usize = 24;
 pub const EM_DT: f32 = 0.50;
 
 /// Phased array anchor constants shared with `SimulationEngine` (`SetPhasedArray`).
-/// Frequency is in cycles per simulation time unit (`c / lambda = 1 / (T * dt)`, `T = 40`, `dt = 0.5`).
+/// Frequency is in cycles per simulation time unit (`c / lambda = 1 / (T * dt)`, `T = 80`, `dt = 0.5`).
 pub const PHASED_ARRAY_X: f32 = 0.28;
 pub const PHASED_ARRAY_Y: f32 = 0.50;
-pub const PHASED_ARRAY_SPACING_CELLS: f32 = 10.0;
-pub const PHASED_ARRAY_FREQ: f32 = 1.0 / 20.0;
-pub const PHASED_ARRAY_PHASE_STEP: f32 = PI / 3.0;
+pub const PHASED_ARRAY_SPACING_CELLS: f32 = 20.0;
+pub const PHASED_ARRAY_FREQ: f32 = 1.0 / 40.0;
+pub const PHASED_ARRAY_PHASE_STEP: f32 = -1.074_487_9;
+pub const PHASED_ARRAY_RAMP_STEPS: u32 = 240;
 
 pub(crate) fn build_em_preset(
     id: PresetId,
@@ -53,7 +52,7 @@ pub(crate) fn build_em_preset(
             pulse_repeat_steps = Some(repeat);
         }
         PresetId::PhasedArray => {
-            sources = build_phased_array_sources(height, 3, PHASED_ARRAY_PHASE_STEP);
+            sources = build_phased_array_sources(height, 4, PHASED_ARRAY_PHASE_STEP);
         }
         _ => return Err(PresetError::WrongMode),
     }
@@ -80,7 +79,15 @@ pub fn build_pt_e05_double_slit() -> Result<EmPresetData, PresetError> {
     let (w, h) = (768usize, 512usize);
     let mut mask = Grid2D::new(w, h, 0u8).map_err(|_| PresetError::InvalidDimensions)?;
     let eps_r = Grid2D::new(w, h, 1.0f32).map_err(|_| PresetError::InvalidDimensions)?;
-    let line = build_double_slit_cells(w, &mut mask, 80, 336, 432, 5, 48)?;
+    let line = build_double_slit_cells(
+        w,
+        &mut mask,
+        80,
+        (336, 432),
+        5,
+        48,
+        (EM_PML_CELLS, w - EM_PML_CELLS - 1),
+    )?;
     validate_courant(&eps_r, EM_DT)?;
     validate_sources(w, h, &[], Some(&line))?;
     Ok(EmPresetData {
@@ -121,7 +128,7 @@ pub fn preset_em_sources(id: PresetId, height: usize) -> Vec<EmSourceSpec> {
             pulse_sigma_steps: Some(18.0),
             pulse_n0_steps: Some(40),
         }],
-        PresetId::PhasedArray => build_phased_array_sources(height, 3, PHASED_ARRAY_PHASE_STEP),
+        PresetId::PhasedArray => build_phased_array_sources(height, 4, PHASED_ARRAY_PHASE_STEP),
         _ => Vec::new(),
     }
 }
@@ -143,7 +150,7 @@ pub fn build_phased_array_sources(
                 freq: PHASED_ARRAY_FREQ,
                 phase_rad: k as f32 * phase_step_rad,
                 amplitude: 1.0,
-                ramp_steps: 120,
+                ramp_steps: PHASED_ARRAY_RAMP_STEPS,
                 pulse_sigma_steps: None,
                 pulse_n0_steps: None,
             }
@@ -158,21 +165,35 @@ fn build_double_slit(
 ) -> Result<EmLineSourceSpec, PresetError> {
     let y_bar = normalized_to_cell(0.15625, h).ok_or(PresetError::InvalidDimensions)?;
     let y_src = normalized_to_cell(0.09375, h).ok_or(PresetError::InvalidDimensions)?;
-    let x1 = normalized_to_cell(0.4375, w).ok_or(PresetError::InvalidDimensions)?;
-    let x2 = normalized_to_cell(0.5625, w).ok_or(PresetError::InvalidDimensions)?;
+    let slit_centers = (
+        normalized_to_cell(0.4375, w).ok_or(PresetError::InvalidDimensions)?,
+        normalized_to_cell(0.5625, w).ok_or(PresetError::InvalidDimensions)?,
+    );
     let slit_w = ((5.0 * w as f32 / 768.0).round() as usize).max(3);
-    build_double_slit_cells(w, mask, y_bar, x1, x2, slit_w, y_src)
+    let source_x0 = normalized_to_cell(0.30, w).ok_or(PresetError::InvalidDimensions)?;
+    let source_x1 = normalized_to_cell(0.70, w).ok_or(PresetError::InvalidDimensions)?;
+    build_double_slit_cells(
+        w,
+        mask,
+        y_bar,
+        slit_centers,
+        slit_w,
+        y_src,
+        (source_x0, source_x1),
+    )
 }
 
 fn build_double_slit_cells(
     w: usize,
     mask: &mut Grid2D<u8>,
     y_bar: usize,
-    x1: usize,
-    x2: usize,
+    slit_centers: (usize, usize),
     slit_w: usize,
     y_src: usize,
+    source_x_range: (usize, usize),
 ) -> Result<EmLineSourceSpec, PresetError> {
+    let (x1, x2) = slit_centers;
+    let (source_x0, source_x1) = source_x_range;
     let half = slit_w / 2;
     let s1_start = x1.saturating_sub(half);
     let s1_end = s1_start + slit_w;
@@ -200,10 +221,12 @@ fn build_double_slit_cells(
         return Err(PresetError::BlockedOpening);
     }
 
+    // The runtime preset limits excitation to the slit span. PT-E05 passes its original
+    // full-width source and exact physics-test geometry.
     Ok(EmLineSourceSpec {
-        x0: EM_PML_CELLS,
+        x0: source_x0,
         y0: y_src,
-        x1: w - EM_PML_CELLS - 1,
+        x1: source_x1,
         y1: y_src,
         waveform: SourceWaveform::Sine,
         freq: 1.0 / 12.0,

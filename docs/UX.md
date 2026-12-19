@@ -310,7 +310,7 @@ Presets are mode-scoped and load immediately on click (or shortcut `1`-`5`) with
   2. `Convex Lens` (biconvex dielectric slab, `eps_r = 2.25`, focusing a point or plane wave)
   3. `Waveguide Bend` (90-degree PEC channel guiding a continuous wave around a corner)
   4. `Corner Reflector` (two orthogonal PEC walls reflecting an oblique pulse back toward source)
-  5. `Phased Array` (3 point sources spaced at half-wavelength with adjustable phase offset steering the beam)
+  5. `Phased Array` (4 point sources spaced at half-wavelength with adjustable phase offset steering the beam)
 
 ## 8. Persisted Settings
 
