@@ -95,6 +95,8 @@ pub enum InputEvent {
         pos: Pos2,
         time: f64,
     },
+    /// OS cancelled an active touch; resets touch state without emitting a tap or paint command.
+    TouchCancel,
     /// Timer tick while a touch is held stationary so long-press can trigger at `350 ms`.
     TouchHoldTick {
         time: f64,
@@ -269,6 +271,9 @@ impl InputResolver {
             }
             InputEvent::TouchUp { pos, time } => {
                 self.on_touch_up(pos, time, mode, canvas, &mut out);
+            }
+            InputEvent::TouchCancel => {
+                self.touch = TouchState::Idle;
             }
             InputEvent::Key(_) => unreachable!(),
         }

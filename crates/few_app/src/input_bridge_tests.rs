@@ -258,12 +258,69 @@ fn maps_touch_start_move_end_and_cancel_phases() {
                 pos: pos2(45.0, 55.0),
                 time: 3.25,
             },
-            InputEvent::TouchUp {
-                pos: pos2(45.0, 55.0),
-                time: 3.25,
-            },
+            InputEvent::TouchCancel,
         ]
     );
+}
+
+#[test]
+fn touch_cancel_resets_resolver_without_emitting_tap_or_paint() {
+    use crate::input::InputResolver;
+    use few_core::command::Mode;
+
+    let dev = TouchDeviceId(1);
+    let id = TouchId(9);
+    let mk = |phase, x, y| Event::Touch {
+        device_id: dev,
+        id,
+        phase,
+        pos: pos2(x, y),
+        force: None,
+    };
+    let events = [
+        mk(TouchPhase::Start, 100.0, 100.0),
+        mk(TouchPhase::Cancel, 100.0, 100.0),
+    ];
+    let translated = translate_events(&events, canvas(), None, 1.0, egui::Modifiers::NONE, None);
+
+    // Fluid: cancelled short touch must not emit FluidBurst or paint.
+    let mut fluid_res = InputResolver::default();
+    for ev in &translated {
+        let f = fluid_res.resolve(*ev, Mode::Fluid, canvas(), &[], false, false, true);
+        assert!(
+            f.commands.is_empty(),
+            "fluid cancel emitted {:?}",
+            f.commands
+        );
+        assert!(f.actions.is_empty());
+    }
+    // Touch state is cleared, so a later hold tick emits nothing.
+    let after = fluid_res.resolve(
+        InputEvent::TouchHoldTick { time: 2.0 },
+        Mode::Fluid,
+        canvas(),
+        &[],
+        false,
+        false,
+        true,
+    );
+    assert!(after.commands.is_empty());
+
+    // EM: cancelled short touch on empty canvas or existing source must not place or toggle.
+    let existing = [few_core::command::EmSource {
+        id: 1,
+        norm_x: 0.5,
+        norm_y: 0.5,
+        waveform: few_core::command::SourceWaveform::Sine,
+        freq: 0.05,
+        phase_rad: 0.0,
+    }];
+    let mut em_res = InputResolver::default();
+    for ev in &translated {
+        let f = em_res.resolve(*ev, Mode::Em, canvas(), &existing, false, false, true);
+        assert!(f.commands.is_empty(), "em cancel emitted {:?}", f.commands);
+        assert!(f.actions.is_empty());
+    }
 }
 
 #[test]
