@@ -94,6 +94,12 @@ impl Colormap {
         }
     }
 
+    /// Returns `true` when the colormap's neutral background (`lut[128]` for diverging, `lut[0]`
+    /// for sequential) is light/near-white (`Vik`, `PuOr`), requiring dark high-contrast overlays.
+    pub const fn has_light_background(self) -> bool {
+        matches!(self, Colormap::Vik | Colormap::PuOr)
+    }
+
     /// Returns the 256-entry RGB lookup table for this colormap.
     pub const fn lut(self) -> &'static [[u8; 3]; 256] {
         match self {
@@ -226,6 +232,7 @@ pub fn render_field_rgba(
     }
 
     let lut = colormap.lut();
+    let light_bg = colormap.has_light_background();
     for y in 0..height {
         let screen_y = height - 1 - y;
         let phys_row = y * width;
@@ -241,9 +248,29 @@ pub fn render_field_rgba(
                 kind,
                 MaterialKind::Solid | MaterialKind::Pec | MaterialKind::Dielectric
             ) {
-                let is_edge =
-                    is_material_boundary(mode, material_mask, eps_r, width, height, x, y, kind);
-                rgb = apply_material_overlay(rgb, kind, is_edge, x, y, eps_r.map(|e| e[idx]));
+                let edge_ref = adjacent_background_rgb(
+                    mode,
+                    field,
+                    scale,
+                    lut,
+                    material_mask,
+                    eps_r,
+                    width,
+                    height,
+                    x,
+                    y,
+                    kind,
+                );
+                let is_edge = edge_ref.is_some();
+                rgb = apply_material_overlay(
+                    edge_ref.unwrap_or(rgb),
+                    kind,
+                    is_edge,
+                    light_bg,
+                    x,
+                    y,
+                    eps_r.map(|e| e[idx]),
+                );
             }
 
             let dst = out_row + x * 4;
@@ -275,10 +302,16 @@ fn classify_cell(
     }
 }
 
+/// Returns `Some(neighbor_rgb)` when `(x, y)` lies on a material boundary, picking the
+/// contrasting background color from an adjacent non-material cell (or any differing neighbor
+/// if surrounded by another material) so the 1 px edge stays high-contrast against live waves.
 #[inline]
 #[allow(clippy::too_many_arguments)]
-fn is_material_boundary(
+fn adjacent_background_rgb(
     mode: Mode,
+    field: &[f32],
+    scale: FieldScale,
+    lut: &[[u8; 3]; 256],
     mask: Option<&[u8]>,
     eps_r: Option<&[f32]>,
     width: usize,
@@ -286,12 +319,50 @@ fn is_material_boundary(
     x: usize,
     y: usize,
     kind: MaterialKind,
-) -> bool {
-    let left_diff = x > 0 && classify_cell(mode, mask, eps_r, y * width + (x - 1)) != kind;
-    let right_diff = x + 1 < width && classify_cell(mode, mask, eps_r, y * width + (x + 1)) != kind;
-    let down_diff = y > 0 && classify_cell(mode, mask, eps_r, (y - 1) * width + x) != kind;
-    let up_diff = y + 1 < height && classify_cell(mode, mask, eps_r, (y + 1) * width + x) != kind;
-    left_diff || right_diff || down_diff || up_diff
+) -> Option<[u8; 3]> {
+    let mut fallback = None;
+    let neighbors = [
+        (x > 0).then(|| y * width + (x - 1)),
+        (x + 1 < width).then(|| y * width + (x + 1)),
+        (y > 0).then(|| (y - 1) * width + x),
+        (y + 1 < height).then(|| (y + 1) * width + x),
+    ];
+    for n_idx in neighbors.into_iter().flatten() {
+        let n_kind = classify_cell(mode, mask, eps_r, n_idx);
+        if n_kind != kind {
+            let t = scale.normalize(field[n_idx]);
+            let rgb = lut[((t * 255.0).round() as usize).min(255)];
+            if matches!(n_kind, MaterialKind::Fluid | MaterialKind::Vacuum) {
+                return Some(rgb);
+            }
+            fallback.get_or_insert(rgb);
+        }
+    }
+    fallback
+}
+
+/// WCAG 2.1 relative luminance for an sRGB triple.
+#[inline]
+fn relative_luminance(rgb: [u8; 3]) -> f64 {
+    let lin = |c: u8| {
+        let s = f64::from(c) / 255.0;
+        if s <= 0.03928 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2])
+}
+
+/// Picks `#0F172A` or `#F8FAFC` per pixel so every sRGB background achieves >= 4.1:1 WCAG contrast.
+#[inline]
+fn contrasting_edge_rgb(bg: [u8; 3]) -> [u8; 3] {
+    if relative_luminance(bg) > 0.193 {
+        [0x0F, 0x17, 0x2A]
+    } else {
+        [0xF8, 0xFA, 0xFC]
+    }
 }
 
 #[inline]
@@ -299,6 +370,7 @@ fn apply_material_overlay(
     base_rgb: [u8; 3],
     kind: MaterialKind,
     is_edge: bool,
+    light_bg: bool,
     x: usize,
     y: usize,
     eps_r: Option<f32>,
@@ -306,27 +378,38 @@ fn apply_material_overlay(
     match kind {
         MaterialKind::Solid => {
             if is_edge {
-                [0xCB, 0xD5, 0xE1]
+                contrasting_edge_rgb(base_rgb)
             } else {
                 [0x33, 0x41, 0x55]
             }
         }
         MaterialKind::Pec => {
             if is_edge {
-                [0xF8, 0xFA, 0xFC]
+                contrasting_edge_rgb(base_rgb)
             } else if (x + y).is_multiple_of(4) {
-                [0xCB, 0xD5, 0xE1]
+                if light_bg {
+                    [0x0F, 0x17, 0x2A]
+                } else {
+                    [0xCB, 0xD5, 0xE1]
+                }
+            } else if light_bg {
+                [0x33, 0x41, 0x55]
             } else {
                 [0x47, 0x55, 0x69]
             }
         }
         MaterialKind::Dielectric => {
             if is_edge {
-                [0x94, 0xA3, 0xB8]
+                contrasting_edge_rgb(base_rgb)
             } else {
                 let eps = eps_r.filter(|v| v.is_finite()).unwrap_or(2.25);
-                let alpha = ((eps - 1.0) / 24.0).clamp(0.08, 0.35);
-                blend_rgb(base_rgb, [0xD8, 0xF3, 0xFF], alpha)
+                if light_bg {
+                    let alpha = ((eps - 1.0) / 20.0).clamp(0.14, 0.42);
+                    blend_rgb(base_rgb, [0x03, 0x69, 0xA1], alpha)
+                } else {
+                    let alpha = ((eps - 1.0) / 24.0).clamp(0.08, 0.35);
+                    blend_rgb(base_rgb, [0xD8, 0xF3, 0xFF], alpha)
+                }
             }
         }
         MaterialKind::Fluid | MaterialKind::Vacuum => base_rgb,
@@ -524,6 +607,87 @@ mod tests {
         assert_eq!(
             Colormap::from_key_for_mode("bogus", Mode::Em),
             Colormap::Berlin
+        );
+    }
+
+    #[test]
+    fn material_overlays_pass_wcag_3_to_1_across_full_lut_for_every_colormap() {
+        fn cr(a: [u8; 3], b: [u8; 3]) -> f64 {
+            let (l1, l2) = (relative_luminance(a), relative_luminance(b));
+            let (hi, lo) = if l1 >= l2 { (l1, l2) } else { (l2, l1) };
+            (hi + 0.05) / (lo + 0.05)
+        }
+
+        for &map in Colormap::DIVERGING
+            .iter()
+            .chain(Colormap::SEQUENTIAL.iter())
+        {
+            let light = map.has_light_background();
+            for (idx, &bg) in map.lut().iter().enumerate() {
+                let pec_edge =
+                    apply_material_overlay(bg, MaterialKind::Pec, true, light, 0, 0, None);
+                let solid_edge =
+                    apply_material_overlay(bg, MaterialKind::Solid, true, light, 0, 0, None);
+                let diel_edge = apply_material_overlay(
+                    bg,
+                    MaterialKind::Dielectric,
+                    true,
+                    light,
+                    0,
+                    0,
+                    Some(2.25),
+                );
+                assert!(
+                    cr(pec_edge, bg) >= 3.0,
+                    "{map:?}[{idx}] PEC edge contrast {:.2}:1 < 3.0",
+                    cr(pec_edge, bg)
+                );
+                assert!(
+                    cr(solid_edge, bg) >= 3.0,
+                    "{map:?}[{idx}] Solid edge contrast {:.2}:1 < 3.0",
+                    cr(solid_edge, bg)
+                );
+                assert!(
+                    cr(diel_edge, bg) >= 3.0,
+                    "{map:?}[{idx}] Dielectric edge contrast {:.2}:1 < 3.0",
+                    cr(diel_edge, bg)
+                );
+            }
+            if light {
+                let bg = map.lut()[128];
+                let pec_fill =
+                    apply_material_overlay(bg, MaterialKind::Pec, false, light, 1, 0, None);
+                assert!(
+                    cr(pec_fill, bg) >= 3.0,
+                    "{map:?} light-bg PEC fill contrast {:.2}:1 < 3.0",
+                    cr(pec_fill, bg)
+                );
+            }
+        }
+
+        // End-to-end render_field_rgba check: material edge next to bright Inferno peak (lut[255])
+        // chooses dark rim and achieves >= 3.0:1 against the adjacent field pixel.
+        let field = [1.0f32, 0.0, 1.0];
+        let mask = [0u8, 1, 0];
+        let mut rgba = [0u8; 3 * 4];
+        render_field_rgba(
+            Mode::Fluid,
+            &field,
+            3,
+            1,
+            Colormap::Inferno,
+            FieldScale::MinMax { min: 0.0, max: 1.0 },
+            Some(&mask),
+            None,
+            &mut rgba,
+        )
+        .unwrap();
+        let bg_px = [rgba[0], rgba[1], rgba[2]];
+        let edge_px = [rgba[4], rgba[5], rgba[6]];
+        assert!(
+            cr(edge_px, bg_px) >= 3.0,
+            "Inferno bright-peak rendered solid edge contrast {:.2}:1 < 3.0",
+            cr(edge_px, bg_px)
         );
     }
 
