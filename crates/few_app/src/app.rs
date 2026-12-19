@@ -109,7 +109,9 @@ impl FewApp {
         // Hidden frames bypass the gate so the clock resets on entry and credits no
         // hidden time on restore.
         let gate = smoke || hidden || self.sim.present_gate(now, active);
-        let ticks = if gate {
+        let ticks = if smoke {
+            self.sim.frame_fixed()
+        } else if gate {
             self.sim.frame(now, visible)
         } else {
             0

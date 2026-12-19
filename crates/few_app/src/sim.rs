@@ -141,6 +141,22 @@ impl SimDriver {
         ticks
     }
 
+    /// Smoke and capture runs: exactly one tick per frame (unless paused), independent of
+    /// wall-clock time, so `--frames N` always means N simulation steps.
+    pub fn frame_fixed(&mut self) -> u32 {
+        let start = Instant::now();
+        self.apply_pending();
+        // A stopped clock consumes any single step and keeps no wall-time debt.
+        let single = self.clock.advance(0.0, 0.0, false);
+        let ticks = if self.paused { single } else { 1 };
+        for _ in 0..ticks {
+            self.engine.step();
+        }
+        self.last.ticks = ticks;
+        self.last.solver_ms = start.elapsed().as_secs_f64() * 1e3;
+        ticks
+    }
+
     /// Rasterize the displayed field. Returns the RGBA slice and its `[width, height]`.
     pub fn render(&mut self) -> (&[u8], [usize; 2]) {
         let start = Instant::now();
@@ -186,6 +202,18 @@ impl SimDriver {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fixed_frames_step_once_each_and_honour_pause() {
+        let mut d = SimDriver::new(Mode::Fluid, ResolutionTier::Low);
+        d.speed = 4.0;
+        assert_eq!((0..5).map(|_| d.frame_fixed()).sum::<u32>(), 5);
+        d.paused = true;
+        assert_eq!(d.frame_fixed(), 0);
+        d.single_step();
+        assert_eq!(d.frame_fixed(), 1);
+        assert_eq!(d.frame_fixed(), 0);
+    }
 
     #[test]
     fn paused_edits_apply_without_advancing() {

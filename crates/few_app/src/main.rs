@@ -1,6 +1,7 @@
 //! fluid_em_waves_widget desktop app.
 //!
-//! Smoke and capture flags: see `cli.rs` (`--frames`, `--mode`, `--preset`, `--screenshot`).
+//! Smoke and capture flags: see `cli.rs` (`--frames`, `--mode`, `--preset`, `--screenshot`,
+//! `--theme`, `--expanded`).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod app;
@@ -37,7 +38,10 @@ fn main() -> eframe::Result {
         Some(_) => std::env::var_os("FEW_CONFIG_DIR").map(Into::into),
         None => settings::config_dir(),
     };
-    let store = settings::Store::open(dir);
+    let mut store = settings::Store::open(dir);
+    if cli.expanded {
+        store.current.window.expanded = true;
+    }
     let w = &store.current.window;
     let min = if w.expanded {
         window::EXPANDED_MIN

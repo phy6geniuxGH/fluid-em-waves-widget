@@ -1,6 +1,8 @@
 //! Command line for smoke runs and media capture:
 //! `--frames N` (exit after N frames), `--mode fluid|em`, `--preset <key>`,
-//! `--screenshot <path.png>` (capture the window after N frames, then exit).
+//! `--screenshot <path.png>` (capture the window after N frames, then exit),
+//! `--theme dark|light`, `--expanded` (start in the expanded layout).
+//! Under `--frames`, each frame advances exactly one simulation step.
 
 use std::path::PathBuf;
 
@@ -14,6 +16,7 @@ pub struct Cli {
     pub preset: Option<PresetId>,
     pub screenshot: Option<PathBuf>,
     pub theme: Option<crate::theme::Theme>,
+    pub expanded: bool,
 }
 
 /// Preset keys as used in settings and `scripts/capture.py`.
@@ -63,6 +66,7 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Cli, String> {
                     other => return Err(format!("bad --theme {other}")),
                 });
             }
+            "--expanded" => cli.expanded = true,
             other => return Err(format!("unknown argument {other}")),
         }
     }
@@ -96,6 +100,8 @@ mod tests {
         assert_eq!(c.preset, Some(PresetId::DoubleSlit));
         assert_eq!(c.frames, Some(600));
         assert_eq!(c.screenshot, Some(PathBuf::from("out.png")));
+        assert!(!c.expanded);
+        assert!(p("--theme light --expanded").unwrap().expanded);
     }
 
     #[test]
