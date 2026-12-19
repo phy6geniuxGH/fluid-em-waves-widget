@@ -1,5 +1,6 @@
 //! PyO3 bindings: exposes few_core to Python as `fewpy._core`.
 
+mod fdtd_py;
 mod fluid_py;
 use few_core::command::{Mode, ResolutionTier};
 use few_core::{Field, SimulationEngine};
@@ -75,6 +76,7 @@ fn _core(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("APP_VERSION", few_core::APP_VERSION)?;
     m.add_class::<Stage>()?;
     m.add_class::<fluid_py::FluidStage>()?;
+    m.add_class::<fdtd_py::FdtdStage>()?;
     m.add_function(wrap_pyfunction!(test_pattern, m)?)?;
     Ok(())
 }

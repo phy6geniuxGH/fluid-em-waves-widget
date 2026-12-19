@@ -3,6 +3,7 @@ use crate::command::{
     CommandError, EmSource, MaterialKind, Mode, ProbeSample, ResolutionTier, SimCommand,
     SourceWaveform, TickBatch,
 };
+use crate::fdtd::Fdtd;
 use crate::fluid::{Component, Fluid};
 use crate::grid::{normalized_to_cell, FieldView, Grid2D, GridError};
 use crate::presets::{
@@ -25,8 +26,7 @@ pub enum Field {
 enum State {
     Fluid(Box<Fluid>),
     Em {
-        ez: Grid2D<f32>,
-        h_mag: Grid2D<f32>,
+        solver: Box<Fdtd>,
         eps_r: Grid2D<f32>,
     },
 }
@@ -39,22 +39,35 @@ struct Fields {
 impl Fields {
     fn new(mode: Mode, w: usize, h: usize) -> Result<Self, GridError> {
         let grid = |v| Grid2D::new(w, h, v);
+        let mut mask = Grid2D::new(w, h, 0u8)?;
+        if mode == Mode::Em {
+            mark_pml_pec(mask.as_mut_slice(), w, h);
+        }
         let state = match mode {
             Mode::Fluid => {
                 let mut fluid = Fluid::new(w, h, false).expect("validated tier");
                 fluid.confinement = 0.2;
                 State::Fluid(Box::new(fluid))
             }
-            Mode::Em => State::Em {
-                ez: grid(0.)?,
-                h_mag: grid(0.)?,
-                eps_r: grid(1.)?,
-            },
+            Mode::Em => {
+                let eps_r = grid(1.)?;
+                let solver = Fdtd::new(
+                    w,
+                    h,
+                    crate::presets::EM_DT,
+                    eps_r.view().values,
+                    1.0,
+                    true,
+                    true,
+                )
+                .map_err(|_| GridError)?;
+                State::Em {
+                    solver: Box::new(solver),
+                    eps_r,
+                }
+            }
         };
-        Ok(Self {
-            state,
-            mask: Grid2D::new(w, h, 0)?,
-        })
+        Ok(Self { state, mask })
     }
 
     fn paint(&mut self, command: SimCommand) {
@@ -91,7 +104,30 @@ impl Fields {
             }
         }
     }
+
+    fn sync_em_materials(&mut self) {
+        if let State::Em { solver, eps_r } = &mut self.state {
+            solver
+                .set_materials(eps_r.view().values, self.mask.view().values)
+                .expect("validated EM material and conductor edits");
+        }
+    }
 }
+
+fn mark_pml_pec(mask: &mut [u8], w: usize, h: usize) {
+    for y in 0..h {
+        mask[y * w] = 1;
+        mask[y * w + w - 1] = 1;
+    }
+    for x in 0..w {
+        mask[x] = 1;
+        mask[(h - 1) * w + x] = 1;
+    }
+}
+
+#[cfg(test)]
+#[path = "engine_tests.rs"]
+mod em_tests;
 
 // Only called with validated positions and dimensions.
 fn cell(v: f32, n: usize) -> usize {
@@ -320,15 +356,19 @@ impl SimulationEngine {
             PresetData::Em(e) => {
                 let w = e.mask.view().w;
                 let h = e.mask.view().h;
-                let ez = Grid2D::new(w, h, 0.).expect("validated preset dimensions");
-                let h_mag = Grid2D::new(w, h, 0.).expect("validated preset dimensions");
+                let mut mask = e.mask;
+                mark_pml_pec(mask.as_mut_slice(), w, h);
+                let mut solver = Fdtd::new(w, h, e.dt, e.eps_r.view().values, 1.0, true, true)
+                    .expect("preset Courant and dimensions validated");
+                solver
+                    .set_materials(e.eps_r.view().values, mask.view().values)
+                    .expect("preset materials validated");
                 let fields = Fields {
                     state: State::Em {
-                        ez,
-                        h_mag,
+                        solver: Box::new(solver),
                         eps_r: e.eps_r,
                     },
-                    mask: e.mask,
+                    mask,
                 };
                 let drivers = PresetDrivers::Em(EmPresetDrivers {
                     dt: e.dt,
@@ -369,8 +409,8 @@ impl SimulationEngine {
             (State::Fluid(f), Field::Dye) => Some(f.field(Component::Dye)),
             (State::Fluid(f), Field::Speed) => Some(f.field(Component::Speed)),
             (State::Fluid(f), Field::Pressure) => Some(f.field(Component::Pressure)),
-            (State::Em { ez, .. }, Field::Ez) => Some(ez.view()),
-            (State::Em { h_mag, .. }, Field::HMag) => Some(h_mag.view()),
+            (State::Em { solver, .. }, Field::Ez) => Some(solver.ez_view()),
+            (State::Em { solver, .. }, Field::HMag) => Some(solver.h_mag_view()),
             (State::Em { eps_r, .. }, Field::EpsR) => Some(eps_r.view()),
             _ => None,
         }
@@ -405,9 +445,10 @@ impl SimulationEngine {
         for &c in &batch.commands[start..] {
             self.fields.paint(c);
         }
+        self.fields.sync_em_materials();
         Ok(())
     }
-    /// Advance the active solver. Wave dynamics are still staged.
+    /// Advance the active fluid or transverse magnetic (TMz) solver.
     pub fn step(&mut self) {
         if let State::Fluid(f) = &mut self.fields.state {
             if let PresetDrivers::Fluid(drivers) = &self.drivers {
@@ -416,6 +457,14 @@ impl SimulationEngine {
             } else {
                 f.step();
             }
+        } else if let State::Em { solver, .. } = &mut self.fields.state {
+            let drivers = match &self.drivers {
+                PresetDrivers::Em(d) => Some(d),
+                _ => None,
+            };
+            let (w, h) = solver.dimensions();
+            let sources = crate::engine_fdtd::sources(&self.controls.sources, drivers, w, h);
+            solver.step(&sources);
         }
         self.tick += 1;
     }

@@ -2,6 +2,10 @@
 
 Format: `vMAJOR.INTERMEDIATE.FEATURE.PATCH`.
 
+## v0.0.8.0 (2026-12-19)
+
+- Electromagnetic waves: Rust TMz solver with absorbing edges, dielectrics, conductors, and point, line and pulsed sources; EM presets now propagate.
+
 ## v0.0.7.1 (2026-12-19)
 
 - Fixed Von Karman freestream flow with x-periodic and y-wall boundaries; verified sustained inlet flow, low divergence and dye transport to the cylinder.

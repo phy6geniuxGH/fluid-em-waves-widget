@@ -88,6 +88,13 @@ for exterior speed c. For signed curl term b including material scaling use
 `new = ((1-a*dt/2)*old + dt*b)/(1+a*dt/2)`. Corners use both rates.
 The continuous round-trip design amplitude is an assumption. PT-E02 sets the gate.
 
+**Exterior-permittivity rule:** derive all PML electric and magnetic loss rates once from
+the exterior medium at `(0, 0)`, using `c = 1/sqrt(eps[0,0] * mu)`. The exterior rim stays
+uniform vacuum for built-in presets and paint commands; heterogeneous interior cells affect
+the local electric update and Courant limit, not the PML profile. This keeps the matched
+layer independent of material pixels inside the domain; PT-P04 and PT-E06 cover a varied
+interior with the exterior held at vacuum.
+
 ### PT-E01 phase speed | pytest | 2 seconds
 
 256x8 periodic, uniform (eps, mu) = (1,1), (4,1) and (1,2). Initialize Ez as

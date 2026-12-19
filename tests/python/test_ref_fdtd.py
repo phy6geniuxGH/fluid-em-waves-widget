@@ -2,8 +2,17 @@
 
 import numpy as np
 import pytest
+from fewpy._core import FdtdStage
 
 from fewpy import ref_fdtd as ref
+
+
+def assert_f32_parity(actual: np.ndarray, expected: np.ndarray, ulps: int) -> None:
+    error = np.abs(actual.astype(np.float64) - expected)
+    tolerance = ulps * 2**-23 * (1 + np.abs(expected))
+    assert np.all(error <= tolerance), (
+        f"worst absolute error {error.max()} exceeds {tolerance.max()}"
+    )
 
 
 @pytest.mark.parametrize("eps,mu", [(1.0, 1.0), (4.0, 1.0), (1.0, 2.0)])
@@ -24,25 +33,54 @@ def test_pt_e01_phase_speed(eps: float, mu: float) -> None:
     speed = 32 / (sim.dt * np.mean(np.diff(crossings)))
     print(f"{ref.__file__} PT-E01 measured {speed=} target {expected=}")
     assert abs(speed / expected - 1) <= 0.02
+    rust_crossings = []
+    # The independent Rust pass uses the same predicted duration and crossing interpolation.
+    rust = FdtdStage(256, 8, eps=np.full(256 * 8, eps, dtype=np.float32).tolist(), mu=mu)
+    rust.set_ez(np.tile(mode, (8, 1)).astype(np.float32).ravel().tolist())
+    previous = np.mean(rust.snapshot("ez") * mode)
+    for n in range(round(8 * 32 / (sim.dt * expected))):
+        rust.step()
+        current = np.mean(rust.snapshot("ez") * mode)
+        if previous > 0 >= current:
+            rust_crossings.append(n + previous / (previous - current))
+        previous = current
+    rust_speed = 32 / (sim.dt * np.mean(np.diff(rust_crossings)))
+    print(f"{ref.__file__} Rust PT-E01 measured {rust_speed=} target {expected=}")
+    assert abs(rust_speed / expected - 1) <= 0.02
 
 
 def test_pt_e02_reflection() -> None:
-    def trace(w: int) -> ref.Field:
+    def trace(w: int, rust: bool = False) -> ref.Field:
         sim = ref.Fdtd(w, 8, absorb_x=True)
         source = ref.Source(80, slice(None), 48, center=100, width=24)
+        core = FdtdStage(w, 8, absorb_x=True) if rust else None
+        if core is not None:
+            core.add_line_source(80, 0, 80, 7, 1 / 24, 1.0, 0, 24.0, 100.0)
         signal = np.empty(921)
         for n in range(921):
             sim.step((source,))
-            signal[n] = sim.ez[:, 160].mean()
+            if core is None:
+                signal[n] = sim.ez[:, 160].mean()
+            else:
+                core.step()
+                signal[n] = core.sample("ez", 160, 4)
         return signal
 
     near, far = trace(320), trace(640)
+    rust_near, rust_far = trace(320, True), trace(640, True)
+    assert_f32_parity(rust_near, near, 128)
+    assert_f32_parity(rust_far, far, 128)
     incident = np.abs(far[180:341]).max()
     returned = np.abs((near - far)[720:921]).max()
     assert incident > 1e-3
     db = 20 * np.log10(returned / incident) if returned else -np.inf
     print(f"{ref.__file__} PT-E02 measured {db} decibels, target below -40")
     assert db < -40
+    rust_db = 20 * np.log10(
+        np.abs((rust_near - rust_far)[720:921]).max() / np.abs(rust_far[180:341]).max()
+    )
+    print(f"{ref.__file__} Rust PT-E02 measured {rust_db} decibels")
+    assert rust_db < -40
 
 
 def energy(sim: ref.Fdtd, hx_old: ref.Field, hy_old: ref.Field) -> float:
@@ -64,6 +102,20 @@ def test_pt_e03_lossless_energy() -> None:
     drift = np.abs(values / values[0] - 1).max()
     print(f"{ref.__file__} PT-E03 measured {drift=}")
     assert drift <= 1e-4
+    rust = FdtdStage(96, 96)
+    rust.set_ez(np.exp(-((x - 48) ** 2 + (y - 48) ** 2) / 72).astype(np.float32).ravel().tolist())
+    rust_values = np.empty(2001)
+    for n in range(2001):
+        hx, hy = rust.snapshot("hx").copy(), rust.snapshot("hy").copy()
+        rust.advance_h()
+        rust_values[n] = 0.5 * np.sum(
+            rust.snapshot("ez") ** 2 + hx * rust.snapshot("hx") + hy * rust.snapshot("hy")
+        )
+        if n < 2000:
+            rust.advance_e()
+    rust_drift = np.abs(rust_values / rust_values[0] - 1).max()
+    print(f"{ref.__file__} Rust PT-E03 measured {rust_drift=}")
+    assert rust_drift <= 1e-4
 
 
 @pytest.mark.parametrize("minimum", [1.0, 0.25])
@@ -73,9 +125,12 @@ def test_pt_e04_fastest_cell(minimum: float) -> None:
     limit = np.sqrt(minimum) / np.sqrt(2)
     for dt in [limit, 0.99 * limit]:
         ref.Fdtd(32, 32, eps=eps, dt=dt)
+        FdtdStage(32, 32, dt=dt, eps=eps.astype(np.float32).ravel().tolist())
     for dt in [1.001 * limit, 0, -1, np.nan, np.inf, -np.inf]:
         with pytest.raises(ValueError, match="Courant"):
             ref.Fdtd(32, 32, eps=eps, dt=dt)
+        with pytest.raises(ValueError):
+            FdtdStage(32, 32, dt=dt, eps=eps.astype(np.float32).ravel().tolist())
 
 
 def test_pt_e06_heterogeneous_decay() -> None:
@@ -124,6 +179,22 @@ def test_pt_e06_heterogeneous_decay() -> None:
     assert drift <= 1e-4
     assert last_u < 0.1 * u0
 
+    core = FdtdStage(
+        128,
+        128,
+        absorb_x=True,
+        absorb_y=True,
+        eps=eps.astype(np.float32).ravel().tolist(),
+        pec=pec.astype(np.uint8).ravel().tolist(),
+    )
+    core.set_ez(np.where(r2 <= 400, np.exp(-r2 / 50), 0.0).astype(np.float32).ravel().tolist())
+    core.advance_h()
+    for _ in range(3000):
+        core.advance_e()
+        core.advance_h()
+    assert_f32_parity(core.snapshot("ez"), sim.ez, 512)
+    print(f"{ref.__file__} PT-E06 Rust final field parity checked after 3000 steps")
+
 
 @pytest.mark.parametrize("bad", [0.0, -1.0, np.inf, np.nan])
 def test_bad_material(bad: float) -> None:
@@ -131,6 +202,48 @@ def test_bad_material(bad: float) -> None:
         ref.Fdtd(32, 32, eps=bad)
     with pytest.raises(ValueError):
         ref.Fdtd(32, 32, mu=bad)
+
+
+def test_pt_p03_yee_update_matches_rust() -> None:
+    w, h = 32, 24
+    y, x = np.indices((h, w))
+    initial = (np.sin(2 * np.pi * x / w) * np.cos(2 * np.pi * y / h)).astype(np.float32)
+    eps = np.full((h, w), 2.0, dtype=np.float32)
+    rust = FdtdStage(w, h, eps=eps.ravel().tolist())
+    rust.set_ez(initial.ravel().tolist())
+    reference = ref.Fdtd(w, h, eps=eps)
+    reference.set_ez(initial.astype(np.float64))
+
+    rust.advance_h()
+    reference.advance_h()
+    assert_f32_parity(rust.snapshot("hx"), reference.hx, 32)
+    assert_f32_parity(rust.snapshot("hy"), reference.hy, 32)
+    rust.advance_e()
+    reference.advance_e()
+    assert_f32_parity(rust.snapshot("ez"), reference.ez, 32)
+
+
+def test_pt_p04_split_pml_update_matches_rust() -> None:
+    w, h = 64, 64
+    y, x = np.indices((h, w))
+    initial = (0.5 * np.sin(2 * np.pi * x / w) * np.cos(2 * np.pi * y / h)).astype(np.float32)
+    eps = np.ones((h, w), dtype=np.float32)
+    pec = np.zeros((h, w), dtype=np.uint8)
+    pec[:, [0, -1]] = 1
+    pec[[0, -1], :] = 1
+    pec[29:32, 31:34] = 1
+    initial[pec.astype(bool)] = 0
+    rust = FdtdStage(
+        w, h, eps=eps.ravel().tolist(), absorb_x=True, absorb_y=True, pec=pec.ravel().tolist()
+    )
+    rust.set_ez(initial.ravel().tolist())
+    reference = ref.Fdtd(w, h, eps=eps, absorb_x=True, absorb_y=True, pec=pec.astype(bool))
+    reference.set_ez(initial.astype(np.float64))
+
+    rust.step()
+    reference.step()
+    for name in ("ezx", "ezy", "ez", "hx", "hy"):
+        assert_f32_parity(rust.snapshot(name), getattr(reference, name), 64)
 
 
 def test_invalid_source() -> None:
