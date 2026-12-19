@@ -61,6 +61,18 @@ Status: Done, Active, Ready (can start after "go"), Blocked (waiting on a depend
 | c0008-readme | README with GIFs, usage, controls table | c | c0007 | a | none | GIFs for both modes |
 | a0008-mvp | Final Codex review of develop, local tag v0.1.0.0, ask Francis to ship the milestone | a | everything | b | v0.1.0.0 | No open high-severity findings; every target reported as measured |
 
+## Gemini queue (hold until Francis says proceed, not before 2026-12-23)
+
+Found while capturing `docs/media` on the release build (one step per frame, Medium tier). Shots live in a0007 `docs/media/`; the c0007 worktree shots (77576af) are superseded.
+
+| ID | Task | Evidence | Acceptance |
+|---|---|---|---|
+| c0020-lid_cavity | Tune `lid_cavity` so the primary vortex reads clearly (lid speed, dye seeding) | At 3600 steps the circulation is faint | Visible primary circulation by 3600 steps; preset NaN test still green |
+| c0021-double_slit | Make fringes readable: the source band below the barrier dominates the symmetric autoscale | Fringes at 830 steps are dim next to the saturated source band | Fringes clearly visible in `double_slit.png`; PT-E05 proportions kept |
+| c0022-phased_array | Check emitter spacing and phase offset; emitters overlap near the center and no steered beam shows | `phased_array.png` at 660 steps | Beam steered about 20 degrees as in SHOTLIST; spacing stated in PRESETS.md |
+| c0007-closeout | Review all 18 PNGs against SHOTLIST expectations; recapture with `uv run python scripts/capture.py` after c0020..c0022 | 9 presets x dark compact + light expanded | Every row of SHOTLIST matches its image |
+| c0008-readme | README GIFs (SHOTLIST section 2) and fold the c0004 README Usage refresh (0ff29c7, not yet in a0007) | README has no media | GIFs for both modes, under 2 MB each |
+
 ## Backlog (do not build before MVP)
 
 3D; coupled fluid-EM; GPU (graphics processing unit) compute; recording and export; Python scripting console. Proposals with effort and value go in `IMPROVEMENTS.md`.

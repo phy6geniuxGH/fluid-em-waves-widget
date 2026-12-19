@@ -2,6 +2,14 @@
 
 Format: `vMAJOR.INTERMEDIATE.FEATURE.PATCH`.
 
+## v0.0.9.0 (2026-12-20)
+
+- Desktop widget: frameless window with drag, resize, compact and expanded sizes, opacity, pin on top, edge snap and peek; tray menu; settings saved in the user config folder.
+- Live simulation loop for both modes: pause, single step, speed, reset, resolution tiers, presets, colormaps; mouse and touch painting of flow, dye, obstacles, sources, dielectrics and conductors; touch cancel no longer paints.
+- Material edges contrast with every colormap value.
+- `--frames N` runs exactly N steps; `--expanded` and `--theme` for captures; `scripts/capture.py` writes dark and light screenshots of every preset into `docs/media`.
+- CI launches the app headless in both modes and fails on a crash or a blank or frozen image.
+
 ## v0.0.8.0 (2026-12-19)
 
 - Electromagnetic waves: Rust TMz solver with absorbing edges, dielectrics, conductors, and point, line and pulsed sources; EM presets now propagate.

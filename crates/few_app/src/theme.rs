@@ -65,6 +65,36 @@ impl ThemeTokens {
 }
 
 impl Theme {
+    /// Stable lowercase key persisted in `settings.appearance.theme`.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub const fn as_key(self) -> &'static str {
+        match self {
+            Theme::Dark => "dark",
+            Theme::Light => "light",
+        }
+    }
+
+    /// Parses a persisted theme key (`"dark"`, `"light"`, `"system"` -> `Dark` fallback).
+    /// Unknown keys fall back to `Theme::Dark`.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn from_key(key: &str) -> Self {
+        if key.eq_ignore_ascii_case("light") {
+            Theme::Light
+        } else {
+            // `"dark"`, `"system"`, and any unknown key resolve to Dark until OS theme query lands.
+            Theme::Dark
+        }
+    }
+
+    /// Toggles between Dark and Light themes (`T` shortcut).
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub const fn toggle(self) -> Self {
+        match self {
+            Theme::Dark => Theme::Light,
+            Theme::Light => Theme::Dark,
+        }
+    }
+
     /// Returns the color token table for this theme.
     pub const fn tokens(self) -> ThemeTokens {
         match self {
@@ -129,7 +159,7 @@ impl Theme {
 
 /// Computes the WCAG 2.1 relative luminance of an sRGB `Color32` in `[0.0, 1.0]`.
 #[cfg(test)]
-fn relative_luminance(c: Color32) -> f64 {
+pub(crate) fn relative_luminance(c: Color32) -> f64 {
     fn linearize(channel: u8) -> f64 {
         let s = f64::from(channel) / 255.0;
         if s <= 0.03928 {
@@ -143,7 +173,7 @@ fn relative_luminance(c: Color32) -> f64 {
 
 /// Computes the WCAG 2.1 contrast ratio between two opaque sRGB colors (`1.0..=21.0`).
 #[cfg(test)]
-fn contrast_ratio(fg: Color32, bg: Color32) -> f64 {
+pub(crate) fn contrast_ratio(fg: Color32, bg: Color32) -> f64 {
     let l1 = relative_luminance(fg);
     let l2 = relative_luminance(bg);
     let (hi, lo) = if l1 >= l2 { (l1, l2) } else { (l2, l1) };
@@ -213,6 +243,19 @@ mod tests {
     #[test]
     fn light_theme_passes_wcag_2_1() {
         assert_theme_wcag("Light", Theme::Light.tokens());
+    }
+
+    #[test]
+    fn theme_key_round_trip_fallback_and_toggle() {
+        for t in [Theme::Dark, Theme::Light] {
+            assert_eq!(Theme::from_key(t.as_key()), t);
+        }
+        assert_eq!(Theme::from_key("LIGHT"), Theme::Light);
+        assert_eq!(Theme::from_key("dark"), Theme::Dark);
+        assert_eq!(Theme::from_key("system"), Theme::Dark);
+        assert_eq!(Theme::from_key("unknown"), Theme::Dark);
+        assert_eq!(Theme::Dark.toggle(), Theme::Light);
+        assert_eq!(Theme::Light.toggle(), Theme::Dark);
     }
 
     #[test]
