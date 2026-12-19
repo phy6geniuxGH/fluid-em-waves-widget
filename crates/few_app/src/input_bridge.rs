@@ -137,9 +137,8 @@ pub fn translate_events(
                 match phase {
                     TouchPhase::Start => out.push(InputEvent::TouchDown { pos, time: now }),
                     TouchPhase::Move => out.push(InputEvent::TouchMove { pos, time: now }),
-                    TouchPhase::End | TouchPhase::Cancel => {
-                        out.push(InputEvent::TouchUp { pos, time: now });
-                    }
+                    TouchPhase::End => out.push(InputEvent::TouchUp { pos, time: now }),
+                    TouchPhase::Cancel => out.push(InputEvent::TouchCancel),
                 }
             }
             Event::Key {
