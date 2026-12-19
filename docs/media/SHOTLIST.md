@@ -1,17 +1,17 @@
 # Media Shot List: fluid_em_waves_widget
 
-Target capture plan for `c0007-media` (one Portable Network Graphics (PNG) file per preset) and `c0008-readme` (animated Graphics Interchange Format (GIF) clips for both modes). Frame counts match Medium-tier arrival estimates in `docs/PRESETS.md` and `scripts/capture.py`.
+Capture plan for `c0007-media` (two Portable Network Graphics (PNG) files per preset) and `c0008-readme` (animated Graphics Interchange Format (GIF) clips for both modes). Under `--frames` the app advances exactly one step per frame, so the step counts below are machine-independent; they were chosen by eye on the release build (fluid) or kept from the Medium-tier arrival estimates in `docs/PRESETS.md` (EM).
 
 ## 1. Static Preset Screenshots (`docs/media/*.png`)
 
-Capture command once `a0004` exposes `--preset` and `--screenshot`: `python scripts/capture.py`.
+Command: `uv run python scripts/capture.py` (all presets, both variants). Variants: `<id>.png` is the compact window in the dark theme; `<id>_light.png` is the expanded window in the light theme (`--theme light --expanded`). `--smoke` adds a step-1 capture and fails if the image did not change (used by CI).
 
-| File | Preset ID | Mode | Tier (Grid) | Frame Count | Colormap | Expected Visual Feature |
+| File | Preset ID | Mode | Tier (Grid) | Steps | Colormap | Expected Visual Feature |
 |---|---|---|---|---|---|---|
-| `von_karman.png` | `von_karman` | Fluid | Med (256 x 256) | 450 | Viridis | Dye splits around dark slate cylinder, shedding alternating Karman vortices |
-| `jet.png` | `jet` | Fluid | Med (256 x 256) | 450 | Viridis | Mushroom-head vortex dipole crossing mid-canvas with shear-layer roll-up |
-| `two_vortices.png` | `two_vortices` | Fluid | Med (256 x 256) | 300 | Viridis | Two bright co-rotating cores stretching spiral filaments into merger |
-| `lid_cavity.png` | `lid_cavity` | Fluid | Med (256 x 256) | 400 | Viridis | Primary clockwise circulation and lower corner eddies in closed box |
+| `von_karman.png` | `von_karman` | Fluid | Med (256 x 256) | 2600 | Viridis | Dye splits around dark slate cylinder, shedding alternating Karman vortices |
+| `jet.png` | `jet` | Fluid | Med (256 x 256) | 1700 | Viridis | Mushroom-head vortex dipole crossing mid-canvas with shear-layer roll-up |
+| `two_vortices.png` | `two_vortices` | Fluid | Med (256 x 256) | 600 | Viridis | Two bright co-rotating cores stretching spiral filaments into merger |
+| `lid_cavity.png` | `lid_cavity` | Fluid | Med (256 x 256) | 3600 | Viridis | Primary clockwise circulation and lower corner eddies in closed box |
 | `double_slit.png` | `double_slit` | Electromagnetic (EM) | Med (512 x 512) | 830 | Berlin | Crisp hyperbolic interference fringes radiating above hatched PEC barrier |
 | `convex_lens.png` | `convex_lens` | EM | Med (512 x 512) | 600 | Berlin | Curved wavefronts converging through tinted dielectric lens to focal spot |
 | `waveguide_bend.png` | `waveguide_bend` | EM | Med (512 x 512) | 860 | Berlin | Guided wave turning cleanly around 45-degree mitered metallic corner |
