@@ -2,6 +2,10 @@
 
 Format: `vMAJOR.INTERMEDIATE.FEATURE.PATCH`.
 
+## v0.0.7.1 (2026-12-19)
+
+- Fixed Von Karman freestream flow with x-periodic and y-wall boundaries; verified sustained inlet flow, low divergence and dye transport to the cylinder.
+
 ## v0.0.7.0 (2026-12-19)
 
 - Added staggered fluid flow, dye transport, solid obstacles and Python access to simulation stages. Fluid presets now apply inlet, outlet, lid and dye-refresh drivers on every simulation step.

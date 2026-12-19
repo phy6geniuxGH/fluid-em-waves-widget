@@ -10,27 +10,32 @@ enum Location {
 impl Domain {
     #[inline]
     fn sample(&self, a: &[f32], mut x: f32, mut y: f32, loc: Location) -> f32 {
-        if self.periodic {
+        if self.periodic_x {
             x = x.rem_euclid(self.w as f32);
+        } else {
+            x = x.clamp(0., (self.w - 1) as f32);
+        }
+        if self.periodic_y {
             y = y.rem_euclid(self.h as f32);
         } else {
-            x = x.clamp(
-                0.,
-                (self.w - 1 + usize::from(matches!(loc, Location::West))) as f32,
-            );
-            y = y.clamp(
-                0.,
-                (self.h - 1 + usize::from(matches!(loc, Location::South))) as f32,
-            );
+            y = y.clamp(0., (self.h - 1) as f32);
         }
         let (i, j) = (x as usize, y as usize);
         let (u, v) = (x - i as f32, y - j as f32);
         let (i, j) = (
-            if i == self.w { 0 } else { i },
-            if j == self.h { 0 } else { j },
+            if self.periodic_x && i == self.w { 0 } else { i },
+            if self.periodic_y && j == self.h { 0 } else { j },
         );
-        let r = if i + 1 == self.w { 0 } else { i + 1 };
-        let t = if j + 1 == self.h { 0 } else { j + 1 };
+        let r = if self.periodic_x && i + 1 == self.w {
+            0
+        } else {
+            (i + 1).min(self.w - 1)
+        };
+        let t = if self.periodic_y && j + 1 == self.h {
+            0
+        } else {
+            (j + 1).min(self.h - 1)
+        };
         let (ll, lr, ul, ur) = (
             j * self.w + i,
             j * self.w + r,
@@ -83,14 +88,17 @@ impl Domain {
                 if ty <= tx {
                     j += dy.signum() as i32;
                 }
-                let index = |a: i32, n: usize| {
-                    if self.periodic {
-                        a.rem_euclid(n as i32) as usize
-                    } else {
-                        a.clamp(0, n as i32 - 1) as usize
-                    }
+                let ix = if self.periodic_x {
+                    i.rem_euclid(self.w as i32) as usize
+                } else {
+                    i.clamp(0, self.w as i32 - 1) as usize
                 };
-                if self.solid[index(j, self.h) * self.w + index(i, self.w)] != 0 {
+                let jy = if self.periodic_y {
+                    j.rem_euclid(self.h as i32) as usize
+                } else {
+                    j.clamp(0, self.h as i32 - 1) as usize
+                };
+                if self.solid[jy * self.w + ix] != 0 {
                     return (x + dx * t, y + dy * t);
                 }
             }
@@ -187,7 +195,7 @@ impl Fluid {
         let z = &mut self.temp_dye;
         for (k, curl) in z.iter_mut().enumerate() {
             let [l, _, b, _] = d.neighbors(k);
-            *curl = if !d.periodic && (k < d.w || k % d.w == 0) {
+            *curl = if (!d.periodic_y && k < d.w) || (!d.periodic_x && k % d.w == 0) {
                 0.
             } else {
                 self.v[k] - self.v[l] - self.u[k] + self.u[b]

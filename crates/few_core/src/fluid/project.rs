@@ -67,11 +67,13 @@ impl Pressure {
                 } else {
                     (&mut black[0], &mut red[0])
                 };
-                if d.periodic {
+                if d.periodic_x {
                     for row in src.chunks_exact_mut(stride) {
                         row[0] = row[stride - 2];
                         row[stride - 1] = row[1];
                     }
+                }
+                if d.periodic_y {
                     src.copy_within(stride..2 * stride, len - stride);
                     src.copy_within(len - 2 * stride..len - stride, 0);
                 }

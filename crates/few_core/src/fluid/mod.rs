@@ -27,7 +27,8 @@ pub enum Component {
 struct Domain {
     w: usize,
     h: usize,
-    periodic: bool,
+    periodic_x: bool,
+    periodic_y: bool,
     solid: Vec<u8>,
     obstacles: bool,
     west: Vec<bool>,
@@ -102,8 +103,17 @@ pub struct Fluid {
 
 impl Fluid {
     pub fn new(w: usize, h: usize, periodic: bool) -> Result<Self, &'static str> {
+        Self::new_with_boundaries(w, h, periodic, periodic)
+    }
+
+    pub(crate) fn new_with_boundaries(
+        w: usize,
+        h: usize,
+        periodic_x: bool,
+        periodic_y: bool,
+    ) -> Result<Self, &'static str> {
         let len = checked_area(w, h).map_err(|_| "grid dimensions must be in 1..=2048")?;
-        if periodic && (!w.is_multiple_of(2) || !h.is_multiple_of(2)) {
+        if (periodic_x && !w.is_multiple_of(2)) || (periodic_y && !h.is_multiple_of(2)) {
             return Err("periodic checkerboards require even dimensions");
         }
         let zeros = || vec![0.; len];
@@ -111,7 +121,8 @@ impl Fluid {
             domain: Domain {
                 w,
                 h,
-                periodic,
+                periodic_x,
+                periodic_y,
                 solid: vec![0; len],
                 obstacles: false,
                 west: vec![false; len],
@@ -176,8 +187,8 @@ impl Fluid {
         d.obstacles = d.solid.iter().any(|&m| m != 0);
         for k in 0..self.u.len() {
             let [l, _, b, _] = d.neighbors(k);
-            d.west[k] = (d.periodic || k % d.w != 0) && d.solid[k] == 0 && d.solid[l] == 0;
-            d.south[k] = (d.periodic || k >= d.w) && d.solid[k] == 0 && d.solid[b] == 0;
+            d.west[k] = (d.periodic_x || k % d.w != 0) && d.solid[k] == 0 && d.solid[l] == 0;
+            d.south[k] = (d.periodic_y || k >= d.w) && d.solid[k] == 0 && d.solid[b] == 0;
         }
         self.pressure.rebuild(d);
         self.clamp();
