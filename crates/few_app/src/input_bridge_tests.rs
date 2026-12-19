@@ -314,6 +314,8 @@ fn touch_cancel_resets_resolver_without_emitting_tap_or_paint() {
         waveform: few_core::command::SourceWaveform::Sine,
         freq: 0.05,
         phase_rad: 0.0,
+        amplitude: 1.0,
+        ramp_steps: 0,
     }];
     let mut em_res = InputResolver::default();
     for ev in &translated {

@@ -146,7 +146,7 @@ impl Controller {
         for event in translated {
             match event {
                 InputEvent::TouchDown { time, .. } => self.touch_start = Some(time),
-                InputEvent::TouchUp { .. } => self.touch_start = None,
+                InputEvent::TouchUp { .. } | InputEvent::TouchCancel => self.touch_start = None,
                 _ => {}
             }
             let consumed = match event {
