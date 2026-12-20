@@ -15,7 +15,7 @@ cargo run -p few_app --release
 | `--frames N` | Integer, at least 1 | Advance exactly N simulation steps, render, and exit |
 | `--mode` | `fluid` or `em` | Start in Fluid or Electromagnetic Waves mode |
 | `--preset` | `von_karman`, `jet`, `two_vortices`, `lid_cavity`, `double_slit`, `convex_lens`, `waveguide_bend`, `corner_reflector`, `phased_array` | Load a built-in preset |
-| `--theme` | `dark` or `light` | Select the theme; Electromagnetic Waves uses Berlin in dark mode and Vik in light mode |
+| `--theme` | `dark` or `light` | Select the theme; Electromagnetic Waves defaults to Berlin in dark mode and Vik in light mode; switching themes changes the colormap only when it is the previous theme's default |
 | `--expanded` | None | Start with the inspector rail open |
 | `--screenshot` | PNG path | Save a screenshot after `--frames N` |
 
@@ -49,7 +49,7 @@ Exit codes are 0 for normal exit or a completed capture, 1 for runtime or screen
 | `Space` | Pause or resume |
 | `.` or `Right Arrow` | Step once; when running, pause then step |
 | `R` | Reset the active simulation or reload its preset |
-| `1` to `5` | Load a preset for the active mode |
+| `1` to `4` (Fluid), `1` to `5` (Electromagnetic Waves) | Load a preset for the active mode |
 | `[` and `]` | Decrease or increase simulation speed |
 | `E` | Expand or collapse the window |
 | `P` | Pin the window on top |

@@ -44,8 +44,12 @@ pub fn parse(args: impl IntoIterator<Item = String>) -> Result<Cli, String> {
         match flag.as_str() {
             "--frames" => {
                 let v = value()?;
-                let n: u32 = v.parse().map_err(|_| format!("bad --frames {v}"))?;
-                cli.frames = Some(n.max(1));
+                let n: u32 = v
+                    .parse()
+                    .ok()
+                    .filter(|&n| n >= 1)
+                    .ok_or(format!("bad --frames {v} (at least 1)"))?;
+                cli.frames = Some(n);
             }
             "--mode" => {
                 cli.mode = Some(match value()?.as_str() {
@@ -139,6 +143,7 @@ mod tests {
         for bad in [
             "--frames",
             "--frames x",
+            "--frames 0",
             "--mode water",
             "--theme sepia",
             "--preset tornado",

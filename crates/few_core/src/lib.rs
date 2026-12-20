@@ -19,7 +19,7 @@ pub use grid::FieldView;
 
 /// Four-part app version (`vMAJOR.INTERMEDIATE.FEATURE.PATCH`). Keep in sync with the
 /// workspace `Cargo.toml` version (`0.X.Y` for `0.0.X.Y`).
-pub const APP_VERSION: &str = "0.0.14.0";
+pub const APP_VERSION: &str = "0.0.15.0";
 
 #[cfg(test)]
 mod tests {

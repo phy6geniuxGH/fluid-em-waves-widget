@@ -95,7 +95,12 @@ impl FewApp {
         // hidden time on restore.
         let gate = smoke || hidden || self.sim.present_gate(now, active);
         let ticks = if smoke {
-            self.sim.frame_fixed()
+            // Passes that wait for the screenshot callback must not advance the engine.
+            if smoke_steps(self.frames, self.max_frames) {
+                self.sim.frame_fixed()
+            } else {
+                0
+            }
         } else if gate {
             self.sim.frame(now, visible)
         } else {
@@ -338,9 +343,15 @@ impl eframe::App for FewApp {
                     };
                 let area =
                     Rect::from_min_max(egui::pos2(full.min.x, top), egui::pos2(right, full.max.y));
-                ui.painter()
-                    .rect_filled(area, 0.0, tokens.bg_canvas.gamma_multiply(opacity));
                 canvas = letterbox(area);
+                // Background only beside the field: one layer per pixel keeps the
+                // composite alpha equal to the requested opacity.
+                for m in margins(area, canvas) {
+                    if m.width() > 0.0 && m.height() > 0.0 {
+                        ui.painter()
+                            .rect_filled(m, 0.0, tokens.bg_canvas.gamma_multiply(opacity));
+                    }
+                }
                 // Canvas first: controls drawn later win egui's hit test.
                 let canvas_resp = ui.interact(
                     canvas,
@@ -430,6 +441,26 @@ fn letterbox(area: Rect) -> Rect {
     Rect::from_center_size(area.center(), egui::vec2(side, side))
 }
 
+/// The strips of `area` outside the centred square `canvas` (left and right, or top and bottom).
+fn margins(area: Rect, canvas: Rect) -> [Rect; 2] {
+    if area.width() >= area.height() {
+        [
+            Rect::from_min_max(area.min, egui::pos2(canvas.min.x, area.max.y)),
+            Rect::from_min_max(egui::pos2(canvas.max.x, area.min.y), area.max),
+        ]
+    } else {
+        [
+            Rect::from_min_max(area.min, egui::pos2(area.max.x, canvas.min.y)),
+            Rect::from_min_max(egui::pos2(area.min.x, canvas.max.y), area.max),
+        ]
+    }
+}
+
+/// Under `--frames N`, pass `frames` (0-based) advances the engine only for the first N passes.
+fn smoke_steps(frames: u32, max_frames: Option<u32>) -> bool {
+    max_frames.is_some_and(|n| frames < n)
+}
+
 /// Premultiplied white tint applied to the opaque field texture.
 fn canvas_tint(opacity: f32) -> Color32 {
     Color32::from_white_alpha((opacity.clamp(0.0, 1.0) * 255.0).round() as u8)
@@ -437,7 +468,7 @@ fn canvas_tint(opacity: f32) -> Color32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{canvas_tint, peek_accent, TOKENS};
+    use super::{canvas_tint, letterbox, margins, peek_accent, smoke_steps, TOKENS};
     use eframe::egui::{self, Rect};
     use few_core::command::Mode;
 
@@ -466,5 +497,68 @@ mod tests {
             assert_eq!(c.a(), alpha);
             assert_eq!(c.r(), alpha);
         }
+    }
+
+    /// Source-over alpha of the layers covering `p`: margin background, then field tint.
+    fn composite_alpha(area: Rect, p: egui::Pos2, opacity: f32) -> f32 {
+        let canvas = letterbox(area);
+        let mut layers = Vec::new();
+        for m in margins(area, canvas) {
+            if m.width() > 0.0 && m.height() > 0.0 && m.contains(p) {
+                layers.push(TOKENS.bg_canvas.gamma_multiply(opacity).a());
+            }
+        }
+        if canvas.contains(p) {
+            layers.push(canvas_tint(opacity).a());
+        }
+        layers.into_iter().fold(0.0, |dst, a| {
+            a as f32 / 255.0 + dst * (1.0 - a as f32 / 255.0)
+        })
+    }
+
+    #[test]
+    fn composite_alpha_equals_opacity_at_centre_and_margins() {
+        assert_eq!(TOKENS.bg_canvas.a(), 255);
+        let wide = Rect::from_min_max(egui::pos2(0.0, 28.0), egui::pos2(460.0, 440.0));
+        let tall = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(300.0, 500.0));
+        for (area, margin) in [
+            (wide, egui::pos2(5.0, 200.0)),
+            (wide, egui::pos2(455.0, 200.0)),
+            (tall, egui::pos2(150.0, 10.0)),
+            (tall, egui::pos2(150.0, 490.0)),
+        ] {
+            for opacity in [0.2, 0.5, 1.0] {
+                for p in [area.center(), margin] {
+                    let a = composite_alpha(area, p, opacity);
+                    assert!((a - opacity).abs() < 0.003, "{area:?} {p:?} {opacity}: {a}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn margins_tile_the_area_outside_the_canvas() {
+        for area in [
+            Rect::from_min_max(egui::pos2(0.0, 28.0), egui::pos2(460.0, 440.0)),
+            Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(300.0, 500.0)),
+            Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(360.0, 360.0)),
+        ] {
+            let canvas = letterbox(area);
+            let ms = margins(area, canvas);
+            let covered: f32 = ms.iter().map(|m| m.area().max(0.0)).sum::<f32>() + canvas.area();
+            assert!((covered - area.area()).abs() < 1e-3);
+            for m in ms {
+                assert!(m.intersect(canvas).area() <= 0.0);
+            }
+        }
+    }
+
+    #[test]
+    fn delayed_screenshot_passes_do_not_step() {
+        // N stepping passes, then 50 passes waiting for the screenshot callback.
+        let n = 60;
+        let steps = (0..n + 50).filter(|&f| smoke_steps(f, Some(n))).count();
+        assert_eq!(steps, n as usize);
+        assert!(!smoke_steps(0, None));
     }
 }

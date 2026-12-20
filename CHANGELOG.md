@@ -2,6 +2,11 @@
 
 Format: `vMAJOR.INTERMEDIATE.FEATURE.PATCH`.
 
+## v0.0.15.0 (2026-12-20)
+
+- Window opacity now applies once: the background is painted only beside the field, so 50 percent opacity composites to 50 percent.
+- `--screenshot` captures no longer step past `--frames N` while waiting for the image; `--frames 0` is rejected.
+
 ## v0.0.14.0 (2026-12-20)
 
 - Electromagnetic sources placed or switched to a pulse later in a run now start their own pulse and carrier, so late pulses radiate; preset pulse delays are kept.
