@@ -3,8 +3,8 @@ resolver = "2"
 members = ["crates/few_core", "crates/few_app", "crates/few_py"]
 
 [workspace.package]
-# App version v0.0.X.Y maps to semver 0.X.Y. Keep in sync with few_core::APP_VERSION.
-version = "0.15.0"
+# App version v0.X.Y.Z maps to semver X.Y.Z. Keep in sync with few_core::APP_VERSION.
+version = "1.0.0"
 edition = "2021"
 license = "MIT"
 

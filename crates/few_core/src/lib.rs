@@ -18,8 +18,8 @@ pub use engine::{Field, SimulationEngine};
 pub use grid::FieldView;
 
 /// Four-part app version (`vMAJOR.INTERMEDIATE.FEATURE.PATCH`). Keep in sync with the
-/// workspace `Cargo.toml` version (`0.X.Y` for `0.0.X.Y`).
-pub const APP_VERSION: &str = "0.0.15.0";
+/// workspace `Cargo.toml` version (`X.Y.Z` for `0.X.Y.Z`).
+pub const APP_VERSION: &str = "0.1.0.0";
 
 #[cfg(test)]
 mod tests {

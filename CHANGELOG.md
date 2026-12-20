@@ -2,6 +2,11 @@
 
 Format: `vMAJOR.INTERMEDIATE.FEATURE.PATCH`.
 
+## v0.1.0.0 (2026-12-20)
+
+- MVP milestone: real-time Stable Fluids and FDTD TMz desktop widget with nine presets, mouse and touch editing, tray, themes and a Python package with NumPy reference solvers.
+- Measured on the release build: 95th percentile frame 3.1 ms fluid 256x256 and 4.2 ms FDTD 512x512, idle CPU 0.00%, 94 MB RAM, 5.89 MB exe, 229 ms start (`docs/RELEASE.md`, `docs/BENCH.md`, `docs/MVP_REPORT.md`).
+
 ## v0.0.15.0 (2026-12-20)
 
 - Window opacity now applies once: the background is painted only beside the field, so 50 percent opacity composites to 50 percent.

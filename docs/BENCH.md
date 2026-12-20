@@ -61,3 +61,23 @@ reuses scratch storage and skips boundary checks for interior samples.
 The serial comparison checks pressure, both velocity components, speed
 and dye bit for bit. The NumPy tests also exercise the parallel projection
 on a 160x137 grid with and without an obstacle.
+
+## Tag candidate v0.1.0.0
+
+Measured on the same machine, release `target/release/examples/frames.exe` built from the v0.1.0.0 candidate (static C runtime, per-source activation, preset-relative fluid time). First of three consecutive runs; background load uncontrolled.
+
+| Mode | Speed | Solver | Colormap | Upload | Frame |
+|---|---|---|---|---|---|
+| Fluid 256x256 | 1x | 2.354 / 2.799 | 0.321 / 0.469 | 0.035 / 0.050 | 2.729 / 3.149 |
+| FDTD 512x512 | 1x | 0.789 / 1.244 | 1.950 / 2.195 | 0.234 / 0.283 | 3.016 / 3.493 |
+| Fluid 256x256 | 4x | 8.813 / 9.474 | 0.333 / 0.554 | 0.047 / 0.065 | 9.220 / 9.902 |
+| FDTD 512x512 | 4x | 2.583 / 3.509 | 1.990 / 2.289 | 0.227 / 0.331 | 4.878 / 5.804 |
+
+Measured frame 95th percentiles in milliseconds across all three runs
+
+| Mode | Speed | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|---|
+| Fluid 256x256 | 1x | 3.149 | 2.788 | 3.068 |
+| FDTD 512x512 | 1x | 3.493 | 4.188 | 3.737 |
+| Fluid 256x256 | 4x | 9.902 | 9.931 | 9.932 |
+| FDTD 512x512 | 4x | 5.804 | 5.923 | 6.254 |
