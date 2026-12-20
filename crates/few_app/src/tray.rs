@@ -59,8 +59,7 @@ pub fn close_outcome(tray_available: bool, quitting: bool) -> CloseOutcome {
     }
 }
 
-#[cfg_attr(not(windows), allow(dead_code))]
-/// 32 x 32 straight-alpha RGBA ring in `rgb`, transparent outside.
+/// 32 x 32 straight-alpha RGBA ring in `rgb`, transparent outside (tray and window icon).
 pub fn icon_rgba(rgb: [u8; 3]) -> Vec<u8> {
     const N: usize = 32;
     let mut out = vec![0u8; N * N * 4];

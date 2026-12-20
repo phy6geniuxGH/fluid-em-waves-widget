@@ -2,6 +2,11 @@
 
 Format: `vMAJOR.INTERMEDIATE.FEATURE.PATCH`.
 
+## v0.0.13.0 (2026-12-20)
+
+- The Windows x86-64 exe links the C runtime statically and no longer imports the Visual C++ runtime DLL.
+- Window and taskbar icon match the tray icon.
+
 ## v0.0.12.0 (2026-12-20)
 
 - Added desktop frame measurements with `uv run fewpy-bench`. Reduced fluid pressure synchronization and interpolation overhead while retaining 100 projection sweeps.

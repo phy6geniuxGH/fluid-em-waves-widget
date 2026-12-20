@@ -1,0 +1,25 @@
+# Release measurements
+
+a0007-release targets from AGENTS.md. Every number is measured unless marked assumed.
+
+Build: `cargo build --release -p few_app` (opt-level 3, fat LTO, 1 codegen unit, strip, panic abort, static C runtime via `.cargo/config.toml`), app v0.0.13.0, Windows 11 Pro, Ryzen 9 7945HX (32 logical cores). Settings were redirected with `FEW_CONFIG_DIR` so the measurements never touched a user config.
+
+| Target | Limit | Result | How |
+|---|---|---|---|
+| Exe size | < 15 MB | 5.88 MB (5,878,272 bytes), measured | `target/release/fluid_em_waves_widget.exe` |
+| Start (first launch to window handle) | < 1 s | 204 ms first launch after build; 30 to 32 ms warm (4 runs), measured | Launch to main window handle, 5 ms poll; not a cold disk cache and not first rendered frame |
+| RAM | < 120 MB | 84.1 MB fluid, 92.6 MB EM working set; peak 94.4 MB, measured | Working set 15 s after launch, Medium tier |
+| Idle CPU, paused and visible | < 2% | 0.00% fluid, 0.00% EM, measured | Process CPU over 10 s after `Space` |
+| Idle CPU, minimized | < 2% | 0.00%, measured | Process CPU over 10 s after minimize |
+| CPU while running (reference) | none | 3.0% to 4.1% of machine (95% to 130% of one core), measured | Process CPU over 10 s, focused, launched with `--mode fluid` and `--mode em` (fresh settings, no preset loaded) |
+| Runtime DLLs | system only | No `VCRUNTIME140.dll` or `api-ms-win-crt-*` imports, measured | DLL names in the exe |
+
+Frame-time and solver numbers live in `docs/BENCH.md` (`uv run fewpy-bench`, b0008).
+
+## Clean-machine launch
+
+Not yet done: Windows Sandbox is not installed on the build host. Remaining runtime needs are Windows system DLLs and an OpenGL 2.0 or newer driver (eframe glow); a virtual machine with only the Microsoft GDI OpenGL 1.1 fallback will not open the window (assumed from the CI finding that windows-latest runners lack GL 2).
+
+## Release workflow
+
+`.github/workflows/release.yml` builds Windows, macOS and Linux binaries on a `v*` tag push and attaches them to the GitHub release. The dry run is blocked: GitHub has not started any Actions run for this repository. The workflow's Windows build step matches the local build above, including `.cargo/config.toml`. The CI workflow sets `RUSTFLAGS`, which overrides the Cargo target rustflags, so any future Windows artifact check in CI must use the release flags and inspect the exe imports.

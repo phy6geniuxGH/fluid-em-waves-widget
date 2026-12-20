@@ -54,7 +54,16 @@ fn main() -> eframe::Result {
         .with_min_inner_size(min)
         .with_decorations(false)
         .with_transparent(true)
-        .with_resizable(true);
+        .with_resizable(true)
+        .with_icon(egui::IconData {
+            rgba: tray::icon_rgba(
+                theme::ThemeTokens::DARK.accent.to_array()[..3]
+                    .try_into()
+                    .unwrap_or([0; 3]),
+            ),
+            width: 32,
+            height: 32,
+        });
     if let (Some(x), Some(y)) = (w.x, w.y) {
         viewport = viewport.with_position([x, y]);
     }

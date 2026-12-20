@@ -1,0 +1,4 @@
+# Static C runtime on Windows: the exe must start on a clean machine without the
+# Visual C++ redistributable (no VCRUNTIME140.dll import).
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
