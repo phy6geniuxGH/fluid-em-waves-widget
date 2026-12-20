@@ -1,4 +1,4 @@
-use super::{rows, Domain, Fluid, DT};
+use super::{paired_rows, rows, Domain, Fluid, DT};
 
 #[derive(Clone, Copy)]
 enum Location {
@@ -10,8 +10,24 @@ enum Location {
 impl Domain {
     #[inline]
     fn sample(&self, a: &[f32], mut x: f32, mut y: f32, loc: Location) -> f32 {
+        // Interior interpolation needs neither boundary mapping nor modulo.
+        if x >= 0.
+            && y >= 0.
+            && x < (self.w - 1) as f32
+            && y < (self.h - 1) as f32
+            && !(self.obstacles && matches!(loc, Location::Center))
+        {
+            let (i, j) = (x as usize, y as usize);
+            let (u, v) = (x - i as f32, y - j as f32);
+            let k = j * self.w + i;
+            let low = a[k] * (1. - u) + a[k + 1] * u;
+            let high = a[k + self.w] * (1. - u) + a[k + self.w + 1] * u;
+            return low * (1. - v) + high * v;
+        }
         if self.periodic_x {
-            x = x.rem_euclid(self.w as f32);
+            if x < 0. || x >= self.w as f32 {
+                x = x.rem_euclid(self.w as f32);
+            }
         } else {
             x = x.clamp(0., (self.w - 1) as f32);
         }
@@ -130,10 +146,31 @@ impl Domain {
         rows(out, self.w, parallel, |j, row| {
             for (i, value) in row.iter_mut().enumerate() {
                 let (x, y) = (i as f32 + ox, j as f32 + oy);
-                let (a, b) = velocity(x, y);
-                let (mx, my) = self.trace(x, y, -0.5 * DT * a, -0.5 * DT * b);
+                let k = j * self.w + i;
+                let (a, b) = match loc {
+                    Location::West => (u[k], self.sample(v, x - 0.5, y, Location::South)),
+                    Location::South => (self.sample(u, x, y - 0.5, Location::West), v[k]),
+                    // Cell centers are exactly halfway between staggered faces.
+                    Location::Center if i + 1 < self.w && j + 1 < self.h => (
+                        u[k] * 0.5 + u[k + 1] * 0.5,
+                        v[k] * 0.5 + v[k + self.w] * 0.5,
+                    ),
+                    Location::Center => velocity(x, y),
+                };
+                // A face trace can also enter the adjacent cell at time zero
+                // when that face is open. Longer traces need full traversal.
+                let min_x = if ox == 0. && self.west[k] { -1. } else { -ox };
+                let min_y = if oy == 0. && self.south[k] { -1. } else { -oy };
+                let trace = |dx: f32, dy: f32| {
+                    if dx >= min_x && dx < 1. - ox && dy >= min_y && dy < 1. - oy {
+                        (x + dx, y + dy)
+                    } else {
+                        self.trace(x, y, dx, dy)
+                    }
+                };
+                let (mx, my) = trace(-0.5 * DT * a, -0.5 * DT * b);
                 let (a, b) = velocity(mx, my);
-                let (sx, sy) = self.trace(x, y, -DT * a, -DT * b);
+                let (sx, sy) = trace(-DT * a, -DT * b);
                 *value = self.sample(field, sx - ox, sy - oy, loc);
             }
         });
@@ -193,32 +230,67 @@ impl Fluid {
         let d = &self.domain;
         // Scratch dye holds vertex curl until dye advection.
         let z = &mut self.temp_dye;
-        for (k, curl) in z.iter_mut().enumerate() {
-            let [l, _, b, _] = d.neighbors(k);
-            *curl = if (!d.periodic_y && k < d.w) || (!d.periodic_x && k % d.w == 0) {
-                0.
+        rows(z, d.w, self.parallel, |y, row| {
+            let bottom = if y == 0 {
+                (d.h - 1) * d.w
             } else {
-                self.v[k] - self.v[l] - self.u[k] + self.u[b]
+                (y - 1) * d.w
             };
-        }
-        for k in 0..z.len() {
-            let [l, r, b, t] = d.neighbors(k);
-            let dx = 0.5 * (z[r].abs() - z[l].abs());
-            let dy = 0.5 * (z[t].abs() - z[b].abs());
-            let norm = (dx * dx + dy * dy).sqrt();
-            let f = if norm > 1e-6 {
-                DT * self.confinement * z[k] / norm
-            } else {
-                0.
-            };
-            self.temp_u[k] = dy * f;
-            self.temp_v[k] = -dx * f;
-        }
-        for k in 0..z.len() {
-            let [_, r, _, t] = d.neighbors(k);
-            self.u[k] += 0.5 * (self.temp_u[k] + self.temp_u[t]);
-            self.v[k] += 0.5 * (self.temp_v[k] + self.temp_v[r]);
-        }
-        self.clamp();
+            for (x, curl) in row.iter_mut().enumerate() {
+                let k = y * d.w + x;
+                let l = if x == 0 { k + d.w - 1 } else { k - 1 };
+                *curl = if (!d.periodic_y && y == 0) || (!d.periodic_x && x == 0) {
+                    0.
+                } else {
+                    self.v[k] - self.v[l] - self.u[k] + self.u[bottom + x]
+                };
+            }
+        });
+        paired_rows(
+            &mut self.temp_u,
+            &mut self.temp_v,
+            d.w,
+            self.parallel,
+            |y, u, v| {
+                let bottom = if y == 0 {
+                    (d.h - 1) * d.w
+                } else {
+                    (y - 1) * d.w
+                };
+                let top = if y + 1 == d.h { 0 } else { (y + 1) * d.w };
+                for x in 0..d.w {
+                    let k = y * d.w + x;
+                    let l = if x == 0 { k + d.w - 1 } else { k - 1 };
+                    let r = if x + 1 == d.w { y * d.w } else { k + 1 };
+                    let dx = 0.5 * (z[r].abs() - z[l].abs());
+                    let dy = 0.5 * (z[top + x].abs() - z[bottom + x].abs());
+                    let norm = (dx * dx + dy * dy).sqrt();
+                    let f = if norm > 1e-6 {
+                        DT * self.confinement * z[k] / norm
+                    } else {
+                        0.
+                    };
+                    u[x] = dy * f;
+                    v[x] = -dx * f;
+                }
+            },
+        );
+        paired_rows(&mut self.u, &mut self.v, d.w, self.parallel, |y, u, v| {
+            let top = if y + 1 == d.h { 0 } else { (y + 1) * d.w };
+            for x in 0..d.w {
+                let k = y * d.w + x;
+                let r = if x + 1 == d.w { y * d.w } else { k + 1 };
+                u[x] = if d.west[k] {
+                    u[x] + 0.5 * (self.temp_u[k] + self.temp_u[top + x])
+                } else {
+                    0.
+                };
+                v[x] = if d.south[k] {
+                    v[x] + 0.5 * (self.temp_v[k] + self.temp_v[r])
+                } else {
+                    0.
+                };
+            }
+        });
     }
 }

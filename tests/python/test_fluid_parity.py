@@ -18,8 +18,8 @@ def compare(actual: Field, expected: Field, k: int, label: str) -> None:
     assert np.all(error <= tolerance), (label, worst, error[worst], tolerance[worst])
 
 
-def pattern() -> np.ndarray:
-    y, x = np.indices((24, 32))
+def pattern(width: int = 32, height: int = 24) -> np.ndarray:
+    y, x = np.indices((height, width))
     return (np.sin(2 * np.pi * x / 32) * np.cos(2 * np.pi * y / 24)).astype(np.float32)
 
 
@@ -36,18 +36,19 @@ def test_pt_p01_periodic_advection() -> None:
 
 
 @pytest.mark.parametrize("obstacle", [False, True])
-def test_pt_p02_projection(obstacle: bool) -> None:
-    p = pattern()
+@pytest.mark.parametrize("width,height,sweeps", [(32, 24, 32), (160, 137, 100)])
+def test_pt_p02_projection(obstacle: bool, width: int, height: int, sweeps: int) -> None:
+    p = pattern(width, height)
     mask = np.zeros_like(p, dtype=np.uint8)
     if obstacle:
-        mask[5:18, 13:16] = 1
-    rust = _core._FluidStage(32, 24)
+        mask[5 : height - 6, 13:16] = 1
+    rust = _core._FluidStage(width, height)
     rust.set_obstacles(mask)
     rust.set_fields(p, np.zeros_like(p), np.zeros_like(p))
-    sim = Fluid(32, 24, solid=mask.astype(bool))
+    sim = Fluid(width, height, solid=mask.astype(bool))
     sim.u[:] = p
-    sim.project(32)
-    rust.project(32)
+    sim.project(sweeps)
+    rust.project(sweeps)
     q = rust.snapshot("pressure").astype(np.float64)
     compare(q - q.mean(), sim.q - sim.q.mean(), 256, "PT-P02 pressure")
     for name, expected in (("u", sim.u), ("v", sim.v), ("divergence", sim.divergence())):

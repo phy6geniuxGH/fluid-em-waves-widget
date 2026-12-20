@@ -157,8 +157,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: executable not found: {args.exe}", file=sys.stderr)
         return 1
     if args.dry_run:
-        clips = CLIPS if args.clip == "all" else tuple(
-            clip for clip in CLIPS if clip.preset == args.clip
+        clips = (
+            CLIPS
+            if args.clip == "all"
+            else tuple(clip for clip in CLIPS if clip.preset == args.clip)
         )
         for clip in clips:
             print(
@@ -170,8 +172,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     try:
-        clips = CLIPS if args.clip == "all" else tuple(
-            clip for clip in CLIPS if clip.preset == args.clip
+        clips = (
+            CLIPS
+            if args.clip == "all"
+            else tuple(clip for clip in CLIPS if clip.preset == args.clip)
         )
         for clip in clips:
             capture_clip(args.exe, ffmpeg, args.out_dir, clip)

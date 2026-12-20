@@ -87,6 +87,34 @@ fn rows<T: Send>(
     }
 }
 
+// A row pair belongs to one worker so both velocity components can be
+// updated in a single traversal without synchronizing between components.
+fn paired_rows(
+    a: &mut [f32],
+    b: &mut [f32],
+    width: usize,
+    parallel: bool,
+    f: impl Fn(usize, &mut [f32], &mut [f32]) + Sync,
+) {
+    let band = |i: usize, a: &mut [f32], b: &mut [f32]| {
+        for (j, (u, v)) in a
+            .chunks_exact_mut(width)
+            .zip(b.chunks_exact_mut(width))
+            .enumerate()
+        {
+            f(i * BAND + j, u, v);
+        }
+    };
+    if parallel {
+        a.par_chunks_mut(width * BAND)
+            .zip(b.par_chunks_mut(width * BAND))
+            .enumerate()
+            .for_each(|(i, (u, v))| band(i, u, v));
+    } else {
+        band(0, a, b);
+    }
+}
+
 pub struct Fluid {
     domain: Domain,
     u: Vec<f32>,
@@ -207,11 +235,18 @@ impl Fluid {
         }
     }
     fn speed_field(&mut self) {
-        let d = &self.domain;
-        for (k, s) in self.speed.iter_mut().enumerate() {
-            let [_, r, _, t] = d.neighbors(k);
-            *s = 0.5 * ((self.u[k] + self.u[r]).powi(2) + (self.v[k] + self.v[t]).powi(2)).sqrt();
-        }
+        let w = self.domain.w;
+        rows(&mut self.speed, w, self.parallel, |y, row| {
+            let k = y * w;
+            let top = if y + 1 == self.domain.h { 0 } else { k + w };
+            let u = &self.u[k..k + w];
+            let v = &self.v[k..k + w];
+            let vt = &self.v[top..top + w];
+            for (x, s) in row.iter_mut().enumerate() {
+                let r = if x + 1 == w { 0 } else { x + 1 };
+                *s = 0.5 * ((u[x] + u[r]).powi(2) + (v[x] + vt[x]).powi(2)).sqrt();
+            }
+        });
     }
     pub fn divergence(&self) -> Vec<f32> {
         (0..self.u.len())

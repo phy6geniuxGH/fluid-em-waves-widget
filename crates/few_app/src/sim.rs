@@ -3,6 +3,7 @@
 
 use std::time::Instant;
 
+use eframe::egui;
 use few_core::colormap::{render_field_rgba, Colormap, FieldScale};
 use few_core::command::{Mode, ResolutionTier, SimCommand, TickBatch};
 use few_core::{Field, SimulationEngine};
@@ -155,6 +156,23 @@ impl SimDriver {
         self.last.ticks = ticks;
         self.last.solver_ms = start.elapsed().as_secs_f64() * 1e3;
         ticks
+    }
+
+    pub fn upload(
+        &mut self,
+        texture: &mut Option<egui::TextureHandle>,
+        ctx: &egui::Context,
+    ) -> egui::TextureId {
+        let (rgba, size) = self.render();
+        let start = std::time::Instant::now();
+        let image = egui::ColorImage::from_rgba_unmultiplied(size, rgba);
+        match texture {
+            Some(tex) => tex.set(image, egui::TextureOptions::LINEAR),
+            None => *texture = Some(ctx.load_texture("field", image, egui::TextureOptions::LINEAR)),
+        }
+        // Texture conversion and submission, timed apart from rasterization.
+        self.last.upload_ms = start.elapsed().as_secs_f64() * 1e3;
+        texture.as_ref().map(|t| t.id()).unwrap_or_default()
     }
 
     /// Rasterize the displayed field. Returns the RGBA slice and its `[width, height]`.

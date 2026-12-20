@@ -84,21 +84,6 @@ impl FewApp {
         }
     }
 
-    fn upload(&mut self, ctx: &egui::Context) -> egui::TextureId {
-        let (rgba, size) = self.sim.render();
-        let start = std::time::Instant::now();
-        let image = egui::ColorImage::from_rgba_unmultiplied(size, rgba);
-        match &mut self.texture {
-            Some(tex) => tex.set(image, egui::TextureOptions::LINEAR),
-            None => {
-                self.texture = Some(ctx.load_texture("field", image, egui::TextureOptions::LINEAR))
-            }
-        }
-        // Texture conversion and submission, timed apart from rasterization.
-        self.sim.last.upload_ms = start.elapsed().as_secs_f64() * 1e3;
-        self.texture.as_ref().map(|t| t.id()).unwrap_or_default()
-    }
-
     /// Advance the simulation and schedule the next repaint (ARCHITECTURE.md section 4).
     /// Returns true when a new frame should be uploaded.
     fn sim_frame(&mut self, ctx: &egui::Context, now: f64, hidden: bool, active: bool) -> bool {
@@ -318,7 +303,7 @@ impl eframe::App for FewApp {
         self.ctrl.record(&mut self.store.current, &self.sim);
         self.store.tick(inp.now);
         let id = present
-            .then(|| self.upload(&ctx))
+            .then(|| self.sim.upload(&mut self.texture, &ctx))
             .or(self.texture.as_ref().map(|t| t.id()));
         let id = if peeked { None } else { id };
         let opacity = self.shell.opacity;

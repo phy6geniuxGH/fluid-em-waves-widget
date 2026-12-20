@@ -2,6 +2,10 @@
 
 Format: `vMAJOR.INTERMEDIATE.FEATURE.PATCH`.
 
+## v0.0.12.0 (2026-12-20)
+
+- Added desktop frame measurements with `uv run fewpy-bench`. Reduced fluid pressure synchronization and interpolation overhead while retaining 100 projection sweeps.
+
 ## v0.0.11.0 (2026-12-20)
 
 - Improved electromagnetic wave visualization with signed square-root scaling for electric-field display; the solver fields are unchanged.

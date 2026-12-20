@@ -260,3 +260,44 @@ fn pressure_start_comparison() {
         }
     });
 }
+
+#[test]
+fn blocked_projection_matches_serial_across_band_boundaries() {
+    pool(8).install(|| {
+        for (w, h, wrap) in [(256, 256, true), (129, 139, false)] {
+            let mut a = Fluid::new_with_boundaries(w, h, wrap, false).unwrap();
+            let mut b = Fluid::new_with_boundaries(w, h, wrap, false).unwrap();
+            b.parallel = false;
+            for f in [&mut a, &mut b] {
+                for y in 25..74 {
+                    f.domain.solid[y * w + 17] = 1;
+                }
+                f.rebuild();
+                f.brush(1, 32, 1.5, 0.8, 9, 1.);
+                f.brush(20, 65, -1.2, 0.4, 8, 0.7);
+                f.brush(w - 1, h - 1, 0.5, -1., 7, 0.2);
+                f.confinement = 0.25;
+            }
+            for (warm, sweeps) in [(false, 5), (false, 13), (true, 100), (false, 100)] {
+                a.advance(warm, sweeps);
+                b.advance(warm, sweeps);
+                for c in [
+                    Component::Pressure,
+                    Component::U,
+                    Component::V,
+                    Component::Speed,
+                    Component::Dye,
+                ] {
+                    assert!(
+                        a.field(c)
+                            .values
+                            .iter()
+                            .zip(b.field(c).values)
+                            .all(|(x, y)| x.to_bits() == y.to_bits()),
+                        "{w}x{h} {sweeps} {c:?}"
+                    );
+                }
+            }
+        }
+    });
+}

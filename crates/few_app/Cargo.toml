@@ -21,3 +21,7 @@ workspace = true
 
 [target."cfg(windows)".dependencies]
 tray-icon = "0.28.0"
+
+[[example]]
+name = "frames"
+path = "../../bench/frames.rs"
