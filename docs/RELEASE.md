@@ -18,8 +18,8 @@ Frame-time and solver numbers live in `docs/BENCH.md` (`uv run fewpy-bench`, b00
 
 ## Clean-machine launch
 
-Not yet done: Windows Sandbox is not installed on the build host. Remaining runtime needs are Windows system DLLs and an OpenGL 2.0 or newer driver (eframe glow); a virtual machine with only the Microsoft GDI OpenGL 1.1 fallback will not open the window (assumed from the CI finding that windows-latest runners lack GL 2).
+Not yet done on a clean host. The published release `FluidEMWaves-Windows.exe` (5,889,536 bytes) imports only Windows system DLLs, no `VCRUNTIME140.dll`, measured with `dumpbin /dependents`. Remaining runtime needs are Windows system DLLs and an OpenGL 2.0 or newer driver (eframe glow); a virtual machine with only the Microsoft GDI OpenGL 1.1 fallback will not open the window (assumed from the CI finding that windows-latest runners lack GL 2).
 
 ## Release workflow
 
-`.github/workflows/release.yml` builds Windows, macOS and Linux binaries on a `v*` tag push and attaches them to the GitHub release. The dry run is blocked: GitHub has not started any Actions run for this repository. The workflow's Windows build step matches the local build above, including `.cargo/config.toml`. The CI workflow sets `RUSTFLAGS`, which overrides the Cargo target rustflags, so any future Windows artifact check in CI must use the release flags and inspect the exe imports.
+`.github/workflows/release.yml` builds Windows, macOS and Linux binaries on a `v*` tag push and attaches them to the GitHub release. The v0.1.0.0 tag push ran it successfully and published all three binaries, measured. The workflow's Windows build step matches the local build above, including `.cargo/config.toml`. The CI workflow sets `RUSTFLAGS`, which overrides the Cargo target rustflags, so any future Windows artifact check in CI must use the release flags and inspect the exe imports.

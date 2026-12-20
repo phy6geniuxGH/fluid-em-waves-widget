@@ -15,8 +15,9 @@ Final Codex review of develop (89402ab) found 1 High (late-placed pulse sources 
 | Exe size | < 15 MB | 5.89 MB, measured |
 | Start | < 1 s | 229 ms first launch to window handle, measured (not a cold disk cache) |
 | cargo check, clippy, fmt, ruff | zero warnings | clean, measured |
-| Release exe on a clean Windows machine | launches | not verified |
-| CI green | green | not verified: GitHub has started no Actions run for the repository |
+| Release exe on a clean Windows machine | launches | not verified on a clean host; the published `FluidEMWaves-Windows.exe` imports only Windows system DLLs, measured |
+| CI green | green | green on main and develop, Windows and Linux (run 50569251126), measured |
+| Release workflow | binaries published | v0.1.0.0 release has Windows, macOS and Linux binaries (run 50567503254), measured |
 
 Frame times exclude window layout, GPU execution and presentation.
 
@@ -39,6 +40,7 @@ Frame times exclude window layout, GPU execution and presentation.
 | Benchmark | `uv run fewpy-bench` runs a Cargo release example (`bench/frames.rs`) | Times the real desktop frame path without a window; needs the Rust toolchain |
 | Tray | System tray on Windows only; on macOS and Linux closing the window exits (FEW-19, README) | Platform decision FEW-19; Windows is the tested target |
 | Merging | Local squash merges into develop while CI never ran | Local fmt, clippy, cargo test, pytest and native smoke stood in for CI |
+| CI fix | Added `libxkbcommon-x11-0` to the Linux CI packages without a Codex review (a0010) | The first CI run failed only on the Xvfb smoke (library missing on the runner); one-line CI change, green on both OSes before merge |
 
 Decisions Francis made himself (not listed above): the FEW-14 dependencies, reassigning the Gemini queue to Codex, local rebases, pushing develop after each merge, and phase starts.
 
@@ -46,7 +48,5 @@ Decisions Francis made himself (not listed above): the FEW-14 dependencies, reas
 
 | Severity | Item |
 |---|---|
-| Blocker for "done" | GitHub Actions never starts; CI and the release workflow dry run are unverified |
-| Blocker for "done" | Clean-machine launch untested (Windows Sandbox not installed on the build host) |
+| Blocker for "done" | Clean-machine launch untested: run the released exe on a Windows PC without developer tools (unsigned, so SmartScreen warns, assumed) |
 | Low | PNG media uncompressed; inlet phase uses `step % 40000`; FDTD `hmag` recomputed every step |
-| Housekeeping | PR #1 (a0007 into develop) superseded by the local squash merge, still open |
