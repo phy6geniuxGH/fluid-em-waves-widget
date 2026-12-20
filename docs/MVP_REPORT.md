@@ -15,7 +15,7 @@ Final Codex review of develop (89402ab) found 1 High (late-placed pulse sources 
 | Exe size | < 15 MB | 5.89 MB, measured |
 | Start | < 1 s | 229 ms first launch to window handle, measured (not a cold disk cache) |
 | cargo check, clippy, fmt, ruff | zero warnings | clean, measured |
-| Release exe on a clean Windows machine | launches | not verified on a clean host; the published `FluidEMWaves-Windows.exe` imports only Windows system DLLs, measured |
+| Release exe on a clean Windows machine | launches | launched on a second laptop without developer tools, verified by Francis; the published `FluidEMWaves-Windows.exe` imports only Windows system DLLs, measured |
 | CI green | green | green on main and develop, Windows and Linux (run 50569251126), measured |
 | Release workflow | binaries published | v0.1.0.0 release has Windows, macOS and Linux binaries (run 50567503254), measured |
 
@@ -48,5 +48,4 @@ Decisions Francis made himself (not listed above): the FEW-14 dependencies, reas
 
 | Severity | Item |
 |---|---|
-| Blocker for "done" | Clean-machine launch untested: run the released exe on a Windows PC without developer tools (unsigned, so SmartScreen warns, assumed) |
 | Low | PNG media uncompressed; inlet phase uses `step % 40000`; FDTD `hmag` recomputed every step |

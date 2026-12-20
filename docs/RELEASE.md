@@ -18,7 +18,7 @@ Frame-time and solver numbers live in `docs/BENCH.md` (`uv run fewpy-bench`, b00
 
 ## Clean-machine launch
 
-Not yet done on a clean host. The published release `FluidEMWaves-Windows.exe` (5,889,536 bytes) imports only Windows system DLLs, no `VCRUNTIME140.dll`, measured with `dumpbin /dependents`. Remaining runtime needs are Windows system DLLs and an OpenGL 2.0 or newer driver (eframe glow); a virtual machine with only the Microsoft GDI OpenGL 1.1 fallback will not open the window (assumed from the CI finding that windows-latest runners lack GL 2).
+Francis launched the published v0.1.0.0 exe on a second laptop without developer tools; it opened normally. The published release `FluidEMWaves-Windows.exe` (5,889,536 bytes) imports only Windows system DLLs, no `VCRUNTIME140.dll`, measured with `dumpbin /dependents`. Remaining runtime needs are Windows system DLLs and an OpenGL 2.0 or newer driver (eframe glow); a virtual machine with only the Microsoft GDI OpenGL 1.1 fallback will not open the window (assumed from the CI finding that windows-latest runners lack GL 2).
 
 ## Release workflow
 
