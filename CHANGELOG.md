@@ -2,6 +2,11 @@
 
 Format: `vMAJOR.INTERMEDIATE.FEATURE.PATCH`.
 
+## v0.0.14.0 (2026-12-20)
+
+- Electromagnetic sources placed or switched to a pulse later in a run now start their own pulse and carrier, so late pulses radiate; preset pulse delays are kept.
+- Fluid presets restart their inlet and perturbation schedule on load, reset and resolution change.
+
 ## v0.0.13.0 (2026-12-20)
 
 - The Windows x86-64 exe links the C runtime statically and no longer imports the Visual C++ runtime DLL.

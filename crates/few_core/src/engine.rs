@@ -1,4 +1,6 @@
 //! Fixed-step fluid simulation and wave staging state.
+use std::collections::BTreeMap;
+
 use crate::command::{
     CommandError, EmSource, MaterialKind, Mode, ProbeSample, ResolutionTier, SimCommand,
     SourceWaveform, TickBatch,
@@ -147,6 +149,8 @@ struct Controls {
     tier: ResolutionTier,
     preset: Option<PresetId>,
     sources: Vec<EmSource>,
+    // Global command ticks, staged with source edits for atomic batch validation.
+    activated: BTreeMap<u32, u64>,
     next_id: u32,
 }
 
@@ -161,9 +165,11 @@ impl Controls {
         phase_rad: f32,
         amplitude: f32,
         ramp_steps: u32,
+        tick: u64,
     ) -> Result<(), CommandError> {
         let id = self.next_id;
         self.next_id = id.checked_add(1).ok_or(CommandError::SourceIdExhausted)?;
+        self.activated.insert(id, tick);
         self.sources.push(EmSource {
             id,
             norm_x: x,
@@ -179,7 +185,7 @@ impl Controls {
 
     // Return true when the grid must be replaced. Source edits are staged
     // separately so a bad frequency product cannot partially paint a batch.
-    fn apply(&mut self, c: SimCommand) -> Result<bool, CommandError> {
+    fn apply(&mut self, c: SimCommand, tick: u64) -> Result<bool, CommandError> {
         use SimCommand::*;
         c.validate()?;
         let n = self.tier.side(self.mode);
@@ -206,7 +212,7 @@ impl Controls {
                         waveform,
                         freq,
                         phase_rad,
-                    } => self.place(clip(x), clip(y), waveform, freq, phase_rad, 1.0, 0)?,
+                    } => self.place(clip(x), clip(y), waveform, freq, phase_rad, 1.0, 0, tick)?,
                     RemoveEmSource { id } => self.sources.retain(|s| s.id != id),
                     EraseEm { x, y, radius_cells } => {
                         let (x, y, r) = disk(x, y, radius_cells, n);
@@ -218,6 +224,9 @@ impl Controls {
                         phase_step_rad,
                     } => {
                         let count = count.clamp(2, 4) as usize;
+                        // New array elements must share the existing carrier phase
+                        // reference and ramp when the array expands mid-run.
+                        let origin = self.sources.first().map_or(tick, |s| self.activated[&s.id]);
                         self.sources.truncate(count);
                         while self.sources.len() < count {
                             self.place(
@@ -228,6 +237,7 @@ impl Controls {
                                 0.,
                                 1.0,
                                 PHASED_ARRAY_RAMP_STEPS,
+                                origin,
                             )?;
                         }
                         for (k, s) in self.sources.iter_mut().enumerate() {
@@ -257,7 +267,10 @@ impl Controls {
                             }
                             ToggleEmSourceWaveform { .. } => {
                                 s.waveform = match s.waveform {
-                                    SourceWaveform::Sine => SourceWaveform::GaussianPulse,
+                                    SourceWaveform::Sine => {
+                                        self.activated.insert(id, tick);
+                                        SourceWaveform::GaussianPulse
+                                    }
                                     SourceWaveform::GaussianPulse => SourceWaveform::Sine,
                                 }
                             }
@@ -277,6 +290,7 @@ impl Controls {
             }
         }
         self.sources.clear();
+        self.activated.clear();
         if let Some(id) = self.preset {
             let n = self.tier.side(self.mode);
             for s in presets::preset_em_sources(id, n) {
@@ -288,6 +302,7 @@ impl Controls {
                     s.phase_rad,
                     s.amplitude,
                     s.ramp_steps,
+                    tick,
                 )?;
             }
         }
@@ -299,6 +314,7 @@ pub struct SimulationEngine {
     controls: Controls,
     fields: Fields,
     drivers: PresetDrivers,
+    grid_start: u64,
     tick: u64,
 }
 
@@ -309,12 +325,14 @@ impl SimulationEngine {
             tier,
             preset: None,
             sources: Vec::new(),
+            activated: BTreeMap::new(),
             next_id: 0,
         };
         Self {
             controls,
             fields: Self::empty(mode, tier),
             drivers: PresetDrivers::None,
+            grid_start: 0,
             tick: 0,
         }
     }
@@ -425,11 +443,18 @@ impl SimulationEngine {
         let mut staged = self.controls.clone();
         let mut start = 0;
         for (i, &c) in batch.commands.iter().enumerate() {
-            if staged.apply(c)? {
+            if staged.apply(c, self.tick)? {
                 start = i + 1;
             }
         }
+        // Removal, erasure and array truncation preserve increasing source IDs.
+        if staged.activated.len() != staged.sources.len() {
+            staged
+                .activated
+                .retain(|id, _| staged.sources.binary_search_by_key(id, |s| s.id).is_ok());
+        }
         if start > 0 {
+            self.grid_start = self.tick;
             if let Some(id) = staged.preset {
                 let n = staged.tier.side(staged.mode);
                 let data = presets::build_preset(id, n, n)
@@ -453,7 +478,7 @@ impl SimulationEngine {
     pub fn step(&mut self) {
         if let State::Fluid(f) = &mut self.fields.state {
             if let PresetDrivers::Fluid(drivers) = &self.drivers {
-                f.drive(drivers, self.tick);
+                f.drive(drivers, self.tick - self.grid_start);
                 f.step_with_sweeps(drivers.projection_sweeps);
             } else {
                 f.step();
@@ -464,8 +489,14 @@ impl SimulationEngine {
                 _ => None,
             };
             let (w, h) = solver.dimensions();
-            let sources = crate::engine_fdtd::sources(&self.controls.sources, drivers, w, h);
-            solver.step(&sources);
+            let points = self
+                .controls
+                .sources
+                .iter()
+                .map(|s| (s, self.tick - self.controls.activated[&s.id]));
+            let sources = crate::engine_fdtd::sources(points, drivers, w, h, solver.tick());
+            solver.advance_h();
+            solver.advance_e_at(sources);
         }
         self.tick += 1;
     }
@@ -504,96 +535,5 @@ impl SimulationEngine {
 }
 
 #[cfg(test)]
-mod fluid_preset_tests {
-    use super::{Component, Field, SimulationEngine, State};
-    use crate::command::{Mode, ResolutionTier, SimCommand, TickBatch};
-    use crate::presets::PresetId;
-
-    #[test]
-    fn jet_inlet_is_applied_on_each_engine_step() {
-        let mut engine = SimulationEngine::new(Mode::Fluid, ResolutionTier::Low);
-        engine
-            .apply_batch(&TickBatch {
-                tick: 0,
-                commands: vec![SimCommand::LoadPreset(PresetId::Jet)],
-            })
-            .unwrap();
-        engine.step();
-        let dye = engine.field(Field::Dye).expect("fluid dye");
-        let x = crate::grid::normalized_to_cell(0.04, dye.w).unwrap();
-        let y = crate::grid::normalized_to_cell(0.50, dye.h).unwrap();
-        assert_eq!(dye.values[y * dye.w + x], 1.0);
-    }
-
-    #[test]
-    fn lid_cavity_refresh_band_is_applied_on_each_engine_step() {
-        let mut engine = SimulationEngine::new(Mode::Fluid, ResolutionTier::Low);
-        engine
-            .apply_batch(&TickBatch {
-                tick: 0,
-                commands: vec![SimCommand::LoadPreset(PresetId::LidCavity)],
-            })
-            .unwrap();
-        engine.step();
-        let dye = engine.field(Field::Dye).expect("fluid dye");
-        let x = crate::grid::normalized_to_cell(0.20, dye.w).unwrap();
-        let y = crate::grid::normalized_to_cell(0.96, dye.h).unwrap();
-        assert!((dye.values[y * dye.w + x] - 0.8).abs() < 0.01);
-    }
-
-    #[test]
-    fn von_karman_500_steps_preserve_freestream_and_low_divergence() {
-        let mut engine = SimulationEngine::new(Mode::Fluid, ResolutionTier::Low);
-        engine
-            .apply_batch(&TickBatch {
-                tick: 0,
-                commands: vec![SimCommand::LoadPreset(PresetId::VonKarman)],
-            })
-            .unwrap();
-        for _ in 0..500 {
-            engine.step();
-        }
-
-        let State::Fluid(fluid) = &engine.fields.state else {
-            panic!("expected fluid solver");
-        };
-        let u = fluid.field(Component::U);
-        let dye = fluid.field(Component::Dye);
-        let mask = engine.mask();
-        let column = u.w / 2;
-        let (mut sum_u, mut column_count) = (0.0f64, 0usize);
-        let (mut div_sq_sum, mut max_div, mut fluid_count) = (0.0f64, 0.0f32, 0usize);
-        let divergence = fluid.divergence();
-        for y in 0..u.h {
-            let k = y * u.w + column;
-            if mask.values[k] == 0 {
-                sum_u += u.values[k] as f64;
-                column_count += 1;
-            }
-        }
-        for (k, &div) in divergence.iter().enumerate() {
-            if mask.values[k] == 0 {
-                div_sq_sum += f64::from(div).powi(2);
-                max_div = max_div.max(div.abs());
-                fluid_count += 1;
-            }
-        }
-        let mean_u = (sum_u / column_count as f64) as f32;
-        let rms_div = (div_sq_sum / fluid_count as f64).sqrt();
-        let cylinder_reached = (u.w / 5..u.w / 2).any(|x| {
-            (0..u.h).any(|y| {
-                let k = y * u.w + x;
-                mask.values[k] == 0 && dye.values[k] > 0.1
-            })
-        });
-        println!(
-            "build {:?} measured Von Karman after 500 steps: mid-column mean u={mean_u}, RMS divergence={rms_div}, max divergence={max_div}, tracer reached cylinder zone={cylinder_reached}",
-            std::env::current_exe()
-        );
-        // Targets: mean u within 5% of the 1.6 inlet and global divergence near zero.
-        assert!((mean_u - 1.6).abs() / 1.6 < 0.05, "mean u={mean_u}");
-        assert!(rms_div < 2e-3, "RMS divergence={rms_div}");
-        assert!(max_div < 1e-2, "maximum divergence={max_div}");
-        assert!(cylinder_reached, "dye did not reach the cylinder region");
-    }
-}
+#[path = "engine_fluid_tests.rs"]
+mod fluid_preset_tests;

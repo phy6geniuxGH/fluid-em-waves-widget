@@ -322,10 +322,16 @@ impl Fdtd {
             });
     }
     pub fn advance_e(&mut self, sources: &[PointSource]) {
+        let tick = self.tick;
+        self.advance_e_at(sources.iter().map(|&source| (source, tick)));
+    }
+
+    /// Interactive sources have independent ages. The solver tick still
+    /// advances exactly once per electric update, including empty grids.
+    pub(crate) fn advance_e_at(&mut self, sources: impl IntoIterator<Item = (PointSource, u64)>) {
         let w = self.w;
         let h = self.h;
         let dt = self.dt;
-        let tick = self.tick;
         let eps = &self.eps;
         let pec = &self.pec;
         let hy = &self.hy;
@@ -370,11 +376,11 @@ impl Fdtd {
                     }
                 }
             });
-        for s in sources {
+        for (s, age) in sources {
             if s.x < w && s.y < h {
                 let k = s.y * w + s.x;
                 if pec[k] == 0 {
-                    let v = s.value(tick, dt) * 0.5;
+                    let v = s.value(age, dt) * 0.5;
                     self.ezx[k] += v;
                     self.ezy[k] += v;
                 }

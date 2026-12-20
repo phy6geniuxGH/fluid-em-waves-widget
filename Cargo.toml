@@ -4,7 +4,7 @@ members = ["crates/few_core", "crates/few_app", "crates/few_py"]
 
 [workspace.package]
 # App version v0.0.X.Y maps to semver 0.X.Y. Keep in sync with few_core::APP_VERSION.
-version = "0.13.0"
+version = "0.14.0"
 edition = "2021"
 license = "MIT"
 
